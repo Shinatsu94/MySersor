@@ -1,0 +1,15 @@
+# macOS
+.DS_Store
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Cloudflare local state
+.wrangler/
+
+# Node dependencies
+node_modules/

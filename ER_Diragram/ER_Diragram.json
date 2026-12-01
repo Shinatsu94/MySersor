@@ -1,0 +1,262 @@
+{
+  "version": "32.5.2",
+  "pages": [
+    {
+      "id": "j1cmNIAjWf6MoKR8EoVV",
+      "name": "第 1 页",
+      "cells": [
+        {
+          "id": "1",
+          "type": "layer"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-1",
+          "type": "node",
+          "parent": "1",
+          "label": "sensor_nodes"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-2",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-3",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-2",
+          "label": "PK"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-4",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-2",
+          "label": "節點編號 (device_id)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-5",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-6",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-5"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-7",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-5",
+          "label": "*顯示名稱 (name)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-8",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-9",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-8"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-10",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-8",
+          "label": "經度 (longitude)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-11",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-12",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-11"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-13",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-11",
+          "label": "緯度 (latitude)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-14",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-15",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-14"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-16",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-14",
+          "label": "位置描述 (location)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-20",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-21",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-20"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-22",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-20",
+          "label": "*註冊時間 (installed_at)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-23",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-1"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-24",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-23"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-25",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-23",
+          "label": "*當前是否可用 (is_active)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-26",
+          "type": "node",
+          "parent": "1",
+          "label": "sensor_readings"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-27",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-28",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-27",
+          "label": "PK"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-29",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-27",
+          "label": "讀值編號 (reading_id)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-30",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-31",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-30",
+          "label": "FK"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-32",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-30",
+          "label": "*節點編號 (device_id)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-33",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-34",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-33"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-35",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-33",
+          "label": "*Unix時間戳 (timestamp_unix)",
+          "html": "*<span style=\"background-color: transparent; color: light-dark(rgb(0, 0, 0), rgb(255, 255, 255));\">Unix時間戳 (timestamp_unix)</span>"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-36",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-37",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-36"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-38",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-36",
+          "label": "*資料時間 (measured_at_utc)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-52",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-53",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-52"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-54",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-52",
+          "label": "*攝氏溫度 (temperature_c)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-55",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-56",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-55"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-57",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-55",
+          "label": "*濕度百分比 (relative_humidity_pct)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-58",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-26"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-59",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-58"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-60",
+          "type": "node",
+          "parent": "LWFdoF7D3r3MruZqBowt-58",
+          "label": "*資料庫寫入時間 (received_at)"
+        },
+        {
+          "id": "LWFdoF7D3r3MruZqBowt-62",
+          "type": "edge",
+          "parent": "1",
+          "source": "LWFdoF7D3r3MruZqBowt-2",
+          "target": "LWFdoF7D3r3MruZqBowt-30"
+        }
+      ]
+    }
+  ]
+}
