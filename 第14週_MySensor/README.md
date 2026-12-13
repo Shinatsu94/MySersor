@@ -1,70 +1,57 @@
-# MySensor：智慧溫濕度監測與遠端冷氣控制系統（第 14 週 V0.2）
+# MySensor — 智慧溫濕度監測與遠端冷氣控制系統
 
-四資工四甲專題實作（第 14 週作業）  
-組員：41243154 蔡品辰（組長）、41243109 謝於潔
-
----
-
-## 專案目錄結構
-
-    第14週_2人組_MySensor/
-    ├── README.md
-    ├── sensor_test_data.sql
-    ├── docs/
-    │   ├── system_spec.md
-    │   ├── requirements.md
-    │   ├── class_diagram.png
-    │   ├── module_diagram.png
-    │   ├── test_plan.md
-    │   └── teamwork.md
-    ├── prototype_v01/
-    │   └── main.py
-    ├── core_v02/
-    │   ├── __init__.py
-    │   └── analyzer.py
-    └── tests/
-        ├── __init__.py
-        ├── test_analyzer.py
-        └── test_result.png
+* **課程／週次**：Python 程式實習 微型 Capstone 第 14 週
+* **組員分工**：
+  * 蔡品辰（41243154）：ESP32-C3 韌體、Cloudflare Worker／D1、加權評分與紅外線冷氣控制（FR-01、FR-02）
+  * 謝於潔（41243109）：溫濕度資料讀取、異常值清洗與統計模組、自動化單元測試（FR-03）
 
 ---
 
-## 環境需求與套件安裝
+## 一、 資料夾與檔案功能對照（快速導覽）
 
-* **Python 版本**：Python 3.11 以上（建議使用與 VS Code 相同的直譯器環境）
-* **必要套件**：`pandas`（`sqlite3`、`unittest`、`os`、`time` 為 Python 內建模組）
-
-在專案根目錄安裝所需套件：
-
-    pip install pandas
+| 路徑／檔名 | 功能說明 | 協作與串接說明 |
+| :--- | :--- | :--- |
+| `core_v02/models.py` | 定義溫濕度合理閾值（`SensorThresholds`）、單筆讀值（`SensorReading`）與清洗摘要（`CleaningSummary`） | 資料交換標準格式 |
+| `core_v02/repository.py` | 負責載入原始感測資料（目前讀取 `sensor_test_data.sql`） | **未來串接 Cloudflare Worker／D1 API 的入口** |
+| `core_v02/cleaner.py` | 過濾空值（`NULL`/`NaN`）與異常值（溫度 0～60°C、濕度 0～100%）並產生摘要 | **FR-03 核心清洗邏輯** |
+| `core_v02/presenter.py` | 終端文字介面呈現（`ConsolePresenter`）與輪詢執行器（`SensorMonitorRunner`） | 獨立於核心清洗邏輯之外 |
+| `prototype_v01/main.py` | 第 13 週單一腳本原型 | 保留作為回歸測試對照基準 |
+| `tests/test_analyzer.py` | `unittest` 自動化單元測試（涵蓋正常、邊界、異常與回歸情境） | 執行結果見 `tests/test_result.png` |
+| `docs/` | 需求規格、系統設計、測試計畫、團隊分工、UML 類別圖與模組架構圖 | 對應第 14 週六項交付文件 |
 
 ---
 
-## 實際執行指令
+## 二、 執行與測試指令
 
-> **注意**：請務必在專案根目錄（`D:\第14週_2人組_MySensor`）下執行以下指令，以確保模組 `import` 路徑與 `sensor_test_data.sql` 相對路徑正確。
-
-### 1. 執行單元測試
+於專案根目錄執行單元測試：
 
     python -m unittest discover -s tests -v
 
-### 2. 執行 V0.1 原型程式
+---
 
-    python prototype_v01/main.py
+## 三、 上傳規範
 
-### 3. 驗證 V0.2 核心模組（`SensorDataAnalyzer`）
-
-    python -c "from core_v02.analyzer import SensorDataAnalyzer; a = SensorDataAnalyzer(db_path=':memory:', sql_file='sensor_test_data.sql'); df = a.clean_data(a.load_data()); print('最新:', a.get_latest(df)); print('統計:', a.get_summary_stats(df))"
+- 每次push資料上來時，必需簡要說明本次更動的項目、當前版本號（ex: v0.1.2）、或是時間資訊。上述擇一即可。
+- 更新內容必須於版本資訊處說明大致內容與項目（可簡易條列）。
+- 版本號不見得每次都需要推進，若僅是小幅更動（如文本說明、不影響功能之內容），可以只更新日期資訊不推進版本號。
+- 版本號有三位數
+  - 第一位是主版本號，目前於0.1.x，表示為開發階段，未來有實際功能上線且穩定才能推進1.1.x版本。
+  - 第二位是大版本號，有大福推進才更新。
+  - 最後一位是小版本號，有功能更新才推進，版本號無需補零（ex: 0.2.8、0.2.9、0.2.10）。
+- 若推上來的資料或更動較多，尤其是不同負責人修改資料的時候，請務必使用分支功能，確認沒有問題後，才人工進行合併(或是保持隔離，最終完成才進行合併)。
 
 ---
 
-## 文件與模組導覽
+## 四、 版本資訊
 
-* **`docs/system_spec.md`**：系統規格與開發流程說明（ESP32-C3 採樣與 RTC 緩衝、Cloudflare Worker 與 D1 資料契約、冷氣控制情境與驗收流程）。
-* **`docs/requirements.md`**：核心功能與需求對應說明。
-* **`docs/test_plan.md`**：單元測試與情境測試計畫表。
-* **`docs/teamwork.md`**：組員分工、V0.1 至 V0.2 重構歷程與 AI 協作紀錄。
-* **`docs/class_diagram.png`、`docs/module_diagram.png`**：UML 類別圖與模組架構圖。
-* **`core_v02/analyzer.py`**：封裝 `SensorDataAnalyzer` 類別，負責 SQLite 讀取、異常與空值清洗、最新紀錄擷取與統計計算。
-* **`tests/test_analyzer.py`、`tests/test_result.png`**：自動化單元測試與執行通過截圖。
-* **`prototype_v01/main.py`**：第 13 週初版原型，載入 `sensor_test_data.sql` 並定時印出最新有效溫濕度。
+Ver 0.3.2
+- 更新時間：2026-12-14 01:39
+  - 將 FR-03 核心模組依職責拆分為 `models.py`、`repository.py`、`cleaner.py`、`presenter.py`，提升可讀性與後續雲端串接維護性。
+  - 更新單元測試 `tests/test_analyzer.py` 並重新驗證通過。
+  - 於 `README.md` 補充資料夾與檔案功能對照表。
+
+Ver 0.3.1
+- 更新時間：2026-12-01 15:12
+  - 於 README.md 新增上傳規範。
+- 更新時間：2026-12-12 19:47
+  - 於 README.md 新增分支要求。
