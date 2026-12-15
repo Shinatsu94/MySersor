@@ -17,6 +17,8 @@
     - 於 `README.md` 新增上傳規範。
 - 更新時間：2026-12-12 19:47
     - 於 `README.md` 新增分支要求。
+- 更新時間：2026-12-15
+    - 於 `README.md` 說明專案目錄分工、Python 模組規範與分支協作方式。
 
 
 
@@ -26,11 +28,39 @@
 
 資料庫部分以目前的 ER 圖與 schema 為準：
 
-- `ER_Diragram/ER_Diragram.json`
-- `schema_sqlite.sql`（Cloudflare D1 使用 SQLite schema）
-- `schema_mysql.sql`（保留作為 MySQL 版本）
+- [ER_Diragram/ER_Diragram.json](ER_Diragram/ER_Diragram.json)
+- [sql/schema_sqlite.sql](sql/schema_sqlite.sql)（Cloudflare D1 使用 SQLite schema）
+- [sql/schema_mysql.sql](sql/schema_mysql.sql)（保留作為 MySQL 版本）
 
-舊版「溫溼度節點開發草稿」(v1 & v2)只供參考，其中的零件規格、上傳頻率、緩衝筆數與軟體流程不自動視為本版需求。BMP280 保留在整合模組中，現階段不寫入資料庫，供後續擴充。
+舊版文件 [溫溼度節點開發草稿](docs/溫溼度節點開發草稿.md)（v1）與[溫濕度節點開發流程 v2](docs/溫濕度節點開發流程_v2.md)只供參考，其中的零件規格、上傳頻率、緩衝筆數與軟體流程不自動視為本版需求。BMP280 保留在整合模組中，現階段不寫入資料庫，供後續擴充。
+
+## 1.1 專案目錄與協作規範
+
+專案依文件、資料庫、雲端 API、韌體與資料分析程式分開整理：
+
+| 目錄／檔案  | 用途                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------- |
+| `README.md` | 專案總覽、共用架構與 API 規格；重要的跨模組變更應同步更新此文件。                                           |
+| `docs/`     | 開發流程、設計草稿、學習單及其他專題文件。以本 README 的現行規格為準；舊版文件供參考。                      |
+| `sql/`      | 資料庫結構檔；`schema_sqlite.sql` 是 Cloudflare D1 使用的 SQLite schema，`schema_mysql.sql` 為 MySQL 版本。 |
+| `worker/`   | Cloudflare Worker 程式與其部署相關檔案。目前 Worker 程式入口為 [`worker/worker.js`](worker/worker.js)。     |
+| `firmware/` | ESP32-C3 感測節點韌體與相關硬體程式。                                                                       |
+| `python/`   | Python 資料讀取與分析程式，包含日／週溫濕度統計等後續作業。                                                 |
+
+### Python 目錄作業規範
+
+- Python 程式、模組專屬設定範例與操作文件放在 `python/`，不要散放於專案根目錄。
+- 在 `python/README.md` 說明執行環境、安裝與執行方式、必要設定值、資料輸入與輸出，以及分析結果的解讀方式。Python 版本與套件管理方式由負責組員實作時確認，並記錄於該文件。
+- 資料透過本 README §8.2 的 Worker `GET /api/readings` 讀取 API 取得；使用分頁及節點、時間範圍條件。Python 不直接連線 D1，也不傳送任意 SQL。
+- Python 使用專用的 `PYTHON_READ_TOKEN`，不得使用裝置寫入 token。真實 token、密碼及其他憑證只能存在本機環境設定或安全的憑證儲存區，不得提交至 GitHub；可提交不含真實值的 `.env.example`。
+- 以台灣當地日／週分組計算平均時，依本 README §5.3 的 UTC+8 時間規則處理；資料庫仍以 UTC 保存時間。
+
+### 分支與整合方式
+
+- 每位組員從最新的 `main` 建立自己的功能分支，分支保留建立時的完整專案內容；工作分支不會自動取得後續 `main` 的更新。
+- 只提交該項工作實際修改的檔案及必要的共用文件。例如 Python 工作通常提交 `python/` 內的程式與文件；若 API 契約或整體使用方式變更，也要在同一分支更新根目錄 `README.md`。
+- 完成後推送分支並向 `main` 建立 Pull Request。檢查變更內容後再合併；若 `main` 已有新提交，先將最新 `main` 更新到工作分支並處理可能的衝突。
+- Python 詳細使用說明維護在 `python/README.md`；根目錄 README 保留專案共用規格與連結，避免重複維護相同細節。
 
 ## 2. 核心原型與專題目標
 
@@ -254,7 +284,7 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 
 ### 階段一：D1 與節點資料
 
-1. 建立 Cloudflare D1 資料庫，套用 `schema_sqlite.sql`。
+1. 建立 Cloudflare D1 資料庫，套用 [sql/schema_sqlite.sql](sql/schema_sqlite.sql)。
 2. 人工新增節點；顯示名稱必填，座標與位置描述可選填。
 3. 確認節點啟用狀態，並記下 `device_id` 供韌體設定。
 
@@ -302,5 +332,5 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 - BMP280 的氣壓讀值、電池電量資料與裝置狀態資料目前不進入 `sensor_readings`。
 - 本版不保證完全斷電後保留尚未上傳資料；RTC 緩衝是揮發性儲存。
 - 本版假設每筆採樣已有有效 Unix 時間，不設計尚未校準時間的資料回推流程。
-- `worker.js` 現有版本仍是初稿：使用 `temp_x100`／`hum_x100` 格式、單一 token、最多 300 筆，且沒有 Python 讀取 API。應依本文件的資料契約改成直接欄位 `temperature_c`／`relative_humidity_pct`、分離讀寫授權、容量導出的批次上限，以及受限的 GET API。
+- `worker/worker.js` 現有版本仍是初稿：使用 `temp_x100`／`hum_x100` 格式、單一 token、最多 300 筆，且沒有 Python 讀取 API。應依本文件的資料契約改成直接欄位 `temperature_c`／`relative_humidity_pct`、分離讀寫授權、容量導出的批次上限，以及受限的 GET API。
 - RTC 可用容量、Deep Sleep 功耗、Wi-Fi 連線耗電與實際續航均需在選定的開發板、Arduino／ESP-IDF 版本與電源電路上量測，不能只用晶片規格推算電池續航。
