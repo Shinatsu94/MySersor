@@ -1,248 +1,292 @@
 /*
- * MySensor 溫溼度資料接收 Worker
+ * MySensor Cloudflare Worker
  *
- * API：POST /api/readings
- * 驗證：Authorization: Bearer <API_TOKEN>
- * D1 binding：DB
- *
- * 請求 JSON 範例：
- * {
- *   "device_id": "esp32c3-001",
- *   "readings": [
- *     { "timestamp": 1730000000, "temp_x100": 2531, "hum_x100": 6142 }
- *   ]
- * }
- *
- * timestamp_unix 也可用來代替 timestamp。
- * 溫度與濕度以百分之一為單位傳送，例如 2531 代表 25.31°C，6142 代表 61.42%。
+ * GET  /health
+ * POST /api/readings  Authorization: Bearer <DEVICE_WRITE_TOKEN>
+ * GET  /api/readings  Authorization: Bearer <PYTHON_READ_TOKEN>
+ * D1 binding: DB
  */
 
-// 韌體的 RTC 記憶體最多保留 300 筆，因此 API 也限制單次最多接收 300 筆。
-const MAX_BATCH_SIZE = 300;
-
-// 限制 HTTP 請求主體大小，避免意外或過大的請求佔用 Worker 記憶體。
+// 下列 const 是固定設定值（const 表示程式執行時不會重新指定它）。
+// MAX_BATCH_SIZE 目前依 README 暫估為 500；請依韌體實測的 RTC 緩衝容量調整。
+const MAX_BATCH_SIZE = 500;
+// 單次 HTTP JSON 請求最多 128 KiB，避免意外接收過大的內容。
 const MAX_BODY_BYTES = 128 * 1024;
-
-// 對應 schema 中 INT UNSIGNED 可儲存的最大 Unix 秒數。
+// timestamp_unix 使用 32 位元無號整數可表示的最大值，單位是 Unix 秒。
 const MAX_TIMESTAMP_UNIX = 0xffffffff;
+// GET 查詢未指定 limit 時，每頁預設回傳 100 筆。
+const DEFAULT_PAGE_SIZE = 100;
+// GET 查詢最多允許每頁回傳 500 筆。
+const MAX_PAGE_SIZE = 500;
 
-// 統一回傳 JSON 格式，並設定正確的 Content-Type。
+// 把 JavaScript 物件轉成 JSON HTTP 回應。
+// status 是 HTTP 狀態碼，預設 200 代表成功；錯誤回應會傳入 400、401 等狀態。
 function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    },
   });
 }
 
-// 比較授權字串時固定逐位檢查，避免在發現第一個不符字元時就提早結束。
+// 比較兩個字串是否相同。這裡用逐位比較，避免比對到一半就提早停止。
+// 這個函式主要用於比較請求提供的 token 與 Cloudflare Secret。
 function constantTimeEqual(left, right) {
   const encoder = new TextEncoder();
-  const leftBytes = encoder.encode(left);
-  const rightBytes = encoder.encode(right);
-  let difference = leftBytes.length ^ rightBytes.length;
-  const length = Math.max(leftBytes.length, rightBytes.length);
-
-  for (let index = 0; index < length; index += 1) {
-    difference |= (leftBytes[index] ?? 0) ^ (rightBytes[index] ?? 0);
+  const a = encoder.encode(left);
+  const b = encoder.encode(right);
+  let difference = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    difference |= (a[i] ?? 0) ^ (b[i] ?? 0);
   }
-
   return difference === 0;
 }
 
-// 檢查請求資料，並把裝置使用的緊湊整數欄位轉成資料庫欄位格式。
-// 驗證在寫入資料庫前一次完成，確保批次中有錯誤資料時不會先寫入部分資料。
+// 檢查 HTTP Authorization 標頭是否符合「Bearer <token>」格式，且 token 正確。
+function hasBearerToken(request, secret) {
+  if (typeof secret !== "string" || secret.length === 0) return false;
+  return constantTimeEqual(
+    request.headers.get("authorization") ?? "",
+    `Bearer ${secret}`,
+  );
+}
+
+// 讀取 POST 請求的 JSON 主體，並先檢查 Content-Type 和大小。
+// async 表示這個函式會處理非同步工作；await 會等 HTTP 主體讀取完成。
+// 回傳 { payload: ... } 代表成功；{ error, status } 代表失敗。
+async function readJsonBody(request) {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    return { error: "請使用 application/json 傳送資料。", status: 415 };
+  }
+
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return { error: "請求內容超過大小限制。", status: 413 };
+  }
+
+  try {
+    const raw = await request.text();
+    if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
+      return { error: "請求內容超過大小限制。", status: 413 };
+    }
+    return { payload: JSON.parse(raw) };
+  } catch {
+    return { error: "請求主體不是有效的 JSON。", status: 400 };
+  }
+}
+
+// 驗證裝置送來的資料結構與數值範圍。
+// 驗證完整個批次後才會進資料庫，避免先寫入部分資料才發現後面有錯。
 function validatePayload(payload) {
-  // JSON 最外層必須是物件，不能是陣列、字串或 null。
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return { error: "JSON 主體必須是物件。" };
   }
 
-  // 節點 ID 必須符合 sensor_nodes.device_id 的型別與長度限制。
+  // 從 JSON 物件取出 device_id 和 readings；deviceId 是程式內部使用的變數名稱。
   const { device_id: deviceId, readings } = payload;
-  if (
-    typeof deviceId !== "string" ||
-    deviceId.trim().length === 0 ||
-    deviceId.length > 64
-  ) {
+  if (typeof deviceId !== "string" || deviceId.trim().length === 0 || deviceId.length > 64) {
     return { error: "device_id 必須是 1 至 64 字元的非空字串。" };
   }
-
-  // 每次請求至少要包含一筆讀值，且不能超過緩衝區容量。
   if (!Array.isArray(readings) || readings.length === 0) {
     return { error: "readings 必須是非空陣列。" };
   }
-
   if (readings.length > MAX_BATCH_SIZE) {
     return { error: `單次最多只能上傳 ${MAX_BATCH_SIZE} 筆讀值。` };
   }
 
-  // 逐筆驗證記錄，並將欄位整理成後續 INSERT 所需的格式。
-  const normalizedReadings = [];
-  for (let index = 0; index < readings.length; index += 1) {
-    const reading = readings[index];
+  // 建立新陣列，保存檢查通過、準備寫入 D1 的讀值。
+  const normalized = [];
+  for (let i = 0; i < readings.length; i += 1) {
+    const reading = readings[i];
     if (!reading || typeof reading !== "object" || Array.isArray(reading)) {
-      return { error: `readings[${index}] 必須是物件。` };
+      return { error: `readings[${i}] 必須是物件。` };
     }
-
-    // 相容 SensorRecord 草稿中的 timestamp 命名；新 API 可使用 timestamp_unix。
-    const timestampUnix = reading.timestamp_unix ?? reading.timestamp;
-    const { temp_x100: temperatureX100, hum_x100: humidityX100 } = reading;
-
-    // 時間必須是整數秒，範圍與 SQLite/MySQL schema 的 unsigned 32-bit 欄位一致。
-    if (
-      !Number.isSafeInteger(timestampUnix) ||
-      timestampUnix < 0 ||
-      timestampUnix > MAX_TIMESTAMP_UNIX
-    ) {
-      return { error: `readings[${index}].timestamp_unix 必須是 0 至 4294967295 的整數秒。` };
+    // API 使用實際單位：攝氏度與百分比，不再使用「乘以 100 的整數」格式。
+    const timestampUnix = reading.timestamp_unix;
+    const temperatureC = reading.temperature_c;
+    const humidityPct = reading.relative_humidity_pct;
+    if (!Number.isSafeInteger(timestampUnix) || timestampUnix < 0 || timestampUnix > MAX_TIMESTAMP_UNIX) {
+      return { error: `readings[${i}].timestamp_unix 必須是 0 至 ${MAX_TIMESTAMP_UNIX} 的整數秒。` };
     }
-
-    // 草稿的 SensorRecord 使用 int16_t 儲存攝氏溫度乘以 100。
-    // 資料庫欄位則保存換算後的攝氏溫度，例如 2531 會轉成 25.31。
-    if (
-      !Number.isInteger(temperatureX100) ||
-      temperatureX100 < -32768 ||
-      temperatureX100 > 32767
-    ) {
-      return { error: `readings[${index}].temp_x100 必須是 -32768 至 32767 的整數。` };
+    if (typeof temperatureC !== "number" || !Number.isFinite(temperatureC) || temperatureC < -327.68 || temperatureC > 327.67) {
+      return { error: `readings[${i}].temperature_c 必須是 -327.68 至 327.67 的有限數值。` };
     }
-
-    // 濕度以百分之一百分比傳送，並限制在實際濕度範圍 0% 至 100%。
-    if (
-      !Number.isInteger(humidityX100) ||
-      humidityX100 < 0 ||
-      humidityX100 > 10000
-    ) {
-      return { error: `readings[${index}].hum_x100 必須是 0 至 10000 的整數。` };
+    if (typeof humidityPct !== "number" || !Number.isFinite(humidityPct) || humidityPct < 0 || humidityPct > 100) {
+      return { error: `readings[${i}].relative_humidity_pct 必須是 0 至 100 的有限數值。` };
     }
-
-    // 除以 100 後，temperatureC 和 humidityPct 會直接寫入資料庫 REAL/DECIMAL 欄位。
-    normalizedReadings.push({
-      timestampUnix,
-      temperatureC: temperatureX100 / 100,
-      humidityPct: humidityX100 / 100,
-    });
+    normalized.push({ timestampUnix, temperatureC, humidityPct });
   }
-
-  return { deviceId, readings: normalizedReadings };
+  return { deviceId, readings: normalized };
 }
 
-// Cloudflare Workers Module 格式的入口；每個 HTTP 請求都由 fetch 處理。
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+// 讀取 GET 查詢參數中的 Unix 時間。未提供時保持 undefined；格式錯誤則回傳 error。
+function optionalUnixParam(params, name) {
+  if (!params.has(name)) return { value: undefined };
+  const raw = params.get(name);
+  if (!/^\d+$/.test(raw)) return { error: `${name} 必須是非負整數 Unix 秒。` };
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value > MAX_TIMESTAMP_UNIX) {
+    return { error: `${name} 超出可接受的 Unix 秒範圍。` };
+  }
+  return { value };
+}
 
-    // 簡易存活檢查，不連線資料庫，也不需要授權金鑰。
-    if (url.pathname === "/health" && request.method === "GET") {
+export default {
+  // Cloudflare 收到每個 HTTP 請求時會呼叫 fetch(request, env)。
+  // request 是使用者的請求；env 是 Cloudflare 提供的設定，例如 DB binding 和 secrets。
+  async fetch(request, env) {
+    // URL 物件讓程式可以讀取路徑（pathname）和 ? 後面的查詢參數（searchParams）。
+    const url = new URL(request.url);
+    const { pathname, searchParams } = url;
+
+    if (pathname === "/health" && request.method === "GET") {
       return jsonResponse({ ok: true });
     }
-
-    // 只公開感測資料寫入路徑，其他路徑回傳 404。
-    if (url.pathname !== "/api/readings") {
+    // 這份 Worker 只提供 /health 和 /api/readings；其他網址都回 404。
+    if (pathname !== "/api/readings") {
       return jsonResponse({ error: "找不到此 API 路徑。" }, 404);
     }
 
-    // 寫入 API 僅接受 POST 請求。
-    if (request.method !== "POST") {
-      return jsonResponse({ error: "此 API 僅接受 POST。" }, 405);
-    }
-
-    // DB 是 Wrangler 設定中的 D1 binding；API_TOKEN 應以 Worker Secret 設定。
-    // API_TOKEN 未設定時直接拒絕服務，避免部署時意外成為未授權的公開寫入端點。
-    if (!env.DB || !env.API_TOKEN) {
-      console.error("Missing required DB binding or API_TOKEN secret.");
-      return jsonResponse({ error: "Worker 尚未完成資料庫或 API 金鑰設定。" }, 500);
-    }
-
-    // 裝置每次 POST 都必須在 Authorization 標頭提供 Bearer token。
-    const authorization = request.headers.get("authorization") ?? "";
-    const expectedAuthorization = `Bearer ${env.API_TOKEN}`;
-    if (!constantTimeEqual(authorization, expectedAuthorization)) {
-      return jsonResponse({ error: "未授權。" }, 401);
-    }
-
-    // 若請求提供 Content-Length，可先快速拒絕超大請求；讀取後還會再檢查實際大小。
-    const contentLength = Number(request.headers.get("content-length"));
-    if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-      return jsonResponse({ error: "請求內容超過大小限制。" }, 413);
-    }
-
-    // API 接受 JSON 格式，方便韌體以批次陣列上傳讀值。
-    const contentType = request.headers.get("content-type") ?? "";
-    if (!contentType.toLowerCase().includes("application/json")) {
-      return jsonResponse({ error: "請使用 application/json 傳送資料。" }, 415);
-    }
-
-    let rawBody;
-    let payload;
-    try {
-      // 讀取並解析 JSON；第二次大小檢查涵蓋未提供 Content-Length 的請求。
-      rawBody = await request.text();
-      if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) {
-        return jsonResponse({ error: "請求內容超過大小限制。" }, 413);
+    if (request.method === "POST") {
+      // env.DB 必須是 Cloudflare D1 綁定，env.DEVICE_WRITE_TOKEN 必須是 Worker Secret。
+      // 若缺少設定就回 500，避免 API 在設定不完整時誤以為已可使用。
+      if (!env.DB || !env.DEVICE_WRITE_TOKEN) {
+        console.error("Missing D1 binding or DEVICE_WRITE_TOKEN secret.");
+        return jsonResponse({ error: "Worker 尚未完成資料庫或裝置寫入金鑰設定。" }, 500);
       }
-      payload = JSON.parse(rawBody);
-    } catch {
-      return jsonResponse({ error: "請求主體不是有效的 JSON。" }, 400);
-    }
-
-    // 驗證整批資料。若任一筆欄位格式錯誤，整個請求會在觸及資料庫前被拒絕。
-    const validated = validatePayload(payload);
-    if (validated.error) {
-      return jsonResponse({ error: validated.error }, 400);
-    }
-
-    try {
-      // 先確認節點已登錄。外鍵也會保護資料，但先查詢可回傳較清楚的 404 錯誤。
-      const node = await env.DB
-        .prepare("SELECT device_id FROM sensor_nodes WHERE device_id = ?1")
-        .bind(validated.deviceId)
-        .first();
-
-      if (!node) {
-        return jsonResponse({ error: "此 device_id 尚未登錄於 sensor_nodes。" }, 404);
+      if (!hasBearerToken(request, env.DEVICE_WRITE_TOKEN)) {
+        return jsonResponse({ error: "未授權。" }, 401);
       }
 
-      // prepared statement 以 ?1 到 ?4 綁定資料，避免把裝置輸入直接串接進 SQL。
-      // measured_at_utc 是資料庫產生欄位，received_at 與 reading_id 由資料庫自動提供，
-      // 所以 INSERT 欄位清單中刻意不包含這三欄。
-      const insertReading = env.DB.prepare(
-        `INSERT INTO sensor_readings
-           (device_id, timestamp_unix, temperature_c, relative_humidity_pct)
-         VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (device_id, timestamp_unix) DO UPDATE SET
-           temperature_c = excluded.temperature_c,
-           relative_humidity_pct = excluded.relative_humidity_pct`,
-      );
+      // 先讀取 JSON，再驗證欄位。return 會立刻結束這次請求並回傳錯誤。
+      const parsed = await readJsonBody(request);
+      if (parsed.error) return jsonResponse({ error: parsed.error }, parsed.status);
+      const validated = validatePayload(parsed.payload);
+      if (validated.error) return jsonResponse({ error: validated.error }, 400);
 
-      // 每筆讀值產生一個已綁定參數的 INSERT/UPSERT statement。
-      // 相同 device_id 和 timestamp_unix 再次上傳時，更新溫度與濕度而不新增重複列。
-      const statements = validated.readings.map((reading) =>
-        insertReading.bind(
-          validated.deviceId,
-          reading.timestampUnix,
-          reading.temperatureC,
-          reading.humidityPct,
-        ),
-      );
+      try {
+        // prepare 建立固定 SQL；?1 是參數位置，bind() 將裝置 ID 安全地填入查詢。
+        // first() 只取第一筆結果；沒有符合的節點時會得到 null。
+        const node = await env.DB
+          .prepare("SELECT device_id, is_active FROM sensor_nodes WHERE device_id = ?1")
+          .bind(validated.deviceId)
+          .first();
+        if (!node) return jsonResponse({ error: "此 device_id 尚未登錄於 sensor_nodes。" }, 404);
+        if (node.is_active !== 1) return jsonResponse({ error: "此 device_id 已停用，不能上傳資料。" }, 403);
 
-      // D1 batch 將整批 SQL 一次送到資料庫；任一筆失敗時，D1 會回滾整個批次。
-      const results = await env.DB.batch(statements);
-      if (results.some((result) => !result.success)) {
-        console.error("D1 batch returned an unsuccessful result.");
-        return jsonResponse({ error: "資料批次寫入失敗。" }, 500);
+        // INSERT 新增讀值；若唯一鍵（裝置 ID + 時間戳）已存在，則更新溫濕度。
+        // 資料庫會自行產生 reading_id、measured_at_utc 和 received_at，因此不在欄位清單內。
+        const insert = env.DB.prepare(
+          `INSERT INTO sensor_readings
+             (device_id, timestamp_unix, temperature_c, relative_humidity_pct)
+           VALUES (?1, ?2, ?3, ?4)
+           ON CONFLICT (device_id, timestamp_unix) DO UPDATE SET
+             temperature_c = excluded.temperature_c,
+             relative_humidity_pct = excluded.relative_humidity_pct`,
+        );
+        // map() 對陣列每筆讀值執行一次，產生一組已填入參數的 SQL 指令。
+        const statements = validated.readings.map((reading) =>
+          insert.bind(validated.deviceId, reading.timestampUnix, reading.temperatureC, reading.humidityPct),
+        );
+        // batch() 將整批 SQL 送給 D1；await 等資料庫完成後再檢查結果。
+        const results = await env.DB.batch(statements);
+        if (results.some((result) => !result.success)) {
+          console.error("D1 batch returned an unsuccessful result.");
+          return jsonResponse({ error: "資料批次寫入失敗。" }, 500);
+        }
+        return jsonResponse({
+          ok: true,
+          device_id: validated.deviceId,
+          accepted_readings: validated.readings.length,
+        });
+      } catch (error) {
+        console.error("Failed to write sensor readings to D1:", error);
+        return jsonResponse({ error: "資料庫寫入失敗。" }, 500);
+      }
+    }
+
+    if (request.method === "GET") {
+      // GET 使用另一組 token，避免 Python 的讀取憑證可用來寫入資料。
+      if (!env.DB || !env.PYTHON_READ_TOKEN) {
+        console.error("Missing D1 binding or PYTHON_READ_TOKEN secret.");
+        return jsonResponse({ error: "Worker 尚未完成資料庫或 Python 讀取金鑰設定。" }, 500);
+      }
+      if (!hasBearerToken(request, env.PYTHON_READ_TOKEN)) {
+        return jsonResponse({ error: "未授權。" }, 401);
       }
 
-      // accepted_readings 表示成功處理的筆數，包含新增與因重送而更新的資料。
-      return jsonResponse({
-        ok: true,
-        device_id: validated.deviceId,
-        accepted_readings: validated.readings.length,
-      });
-    } catch (error) {
-      // 詳細錯誤只寫入 Worker 日誌，對裝置回傳一般錯誤訊息，避免洩漏資料庫細節。
-      console.error("Failed to write sensor readings to D1:", error);
-      return jsonResponse({ error: "資料庫寫入失敗。" }, 500);
+      // URL 查詢參數都是文字；時間與分頁值會在下方轉成數字並驗證。
+      const deviceId = searchParams.get("device_id") ?? undefined;
+      if (deviceId !== undefined && (deviceId.trim().length === 0 || deviceId.length > 64)) {
+        return jsonResponse({ error: "device_id 必須是 1 至 64 字元的非空字串。" }, 400);
+      }
+      const start = optionalUnixParam(searchParams, "start_unix");
+      const end = optionalUnixParam(searchParams, "end_unix");
+      if (start.error) return jsonResponse({ error: start.error }, 400);
+      if (end.error) return jsonResponse({ error: end.error }, 400);
+      if (start.value !== undefined && end.value !== undefined && start.value >= end.value) {
+        return jsonResponse({ error: "start_unix 必須小於 end_unix。" }, 400);
+      }
+
+      const rawLimit = searchParams.get("limit");
+      const limit = rawLimit === null ? DEFAULT_PAGE_SIZE : Number(rawLimit);
+      const rawPage = searchParams.get("page");
+      const page = rawPage === null ? 1 : Number(rawPage);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+        return jsonResponse({ error: `limit 必須是 1 至 ${MAX_PAGE_SIZE} 的整數。` }, 400);
+      }
+      if (!Number.isSafeInteger(page) || page < 1 || (page - 1) * limit > 0x7fffffff) {
+        return jsonResponse({ error: "page 必須是有效的正整數。" }, 400);
+      }
+
+      try {
+        // 逐項建立 SQL 條件。values 會透過 bind() 綁定，不會直接拼接使用者輸入。
+        const conditions = [];
+        const values = [];
+        if (deviceId !== undefined) {
+          conditions.push("device_id = ?");
+          values.push(deviceId);
+        }
+        if (start.value !== undefined) {
+          conditions.push("timestamp_unix >= ?");
+          values.push(start.value);
+        }
+        if (end.value !== undefined) {
+          conditions.push("timestamp_unix < ?");
+          values.push(end.value);
+        }
+        // 沒有任何篩選條件時不加 WHERE；有條件時以 AND 串接固定欄位的條件。
+        const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+        // LIMIT 限制回傳筆數，OFFSET 跳過前面頁面的資料。
+        // 多查一筆（limit + 1）是為了知道後面是否還有資料，並設定 has_more。
+        const rows = await env.DB.prepare(
+          `SELECT device_id, timestamp_unix, measured_at_utc, temperature_c,
+                  relative_humidity_pct, received_at
+           FROM sensor_readings ${where}
+           ORDER BY timestamp_unix ASC, device_id ASC
+           LIMIT ? OFFSET ?`,
+        ).bind(...values, limit + 1, (page - 1) * limit).all();
+        // D1 回傳的 rows.results 是查詢結果陣列；多出來的一筆只用來判斷是否有下一頁。
+        const hasMore = rows.results.length > limit;
+        const readings = rows.results.slice(0, limit);
+        return jsonResponse({
+          ok: true,
+          page,
+          limit,
+          has_more: hasMore,
+          next_page: hasMore ? page + 1 : null,
+          readings,
+        });
+      } catch (error) {
+        console.error("Failed to read sensor readings from D1:", error);
+        return jsonResponse({ error: "資料庫查詢失敗。" }, 500);
+      }
     }
+
+    // 路徑正確但使用了不支援的 HTTP 方法時，回傳 405 Method Not Allowed。
+    return jsonResponse({ error: "此 API 僅接受 GET 或 POST。" }, 405);
   },
 };

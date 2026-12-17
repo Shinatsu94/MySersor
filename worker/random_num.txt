@@ -1,0 +1,5 @@
+生成32位數的亂數，用於API KEY使用
+```cmd
+powershell -NoProfile -Command "$b=New-Object byte[] 32; $r=[Security.Cryptography.RandomNumberGenerator]::Create(); $r.GetBytes($b); [BitConverter]::ToString($b).Replace('-','').ToLower(); $r.Dispose()"
+```
+

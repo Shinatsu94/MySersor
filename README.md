@@ -275,10 +275,10 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 - 方法與路徑：`GET /api/readings`
 - 授權標頭：`Authorization: Bearer <PYTHON_READ_TOKEN>`
 - 允許依 `device_id`、起訖 Unix 時間範圍查詢。
-- 回應僅包含 Python 後續作業所需欄位，並設定每頁筆數與分頁方式，避免一次回傳整張表。
+- 回應包含 `device_id`、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct`、`received_at`；預設每頁 100 筆，可用 `limit`（1–500）及從 1 開始的 `page` 分頁。回應提供 `has_more` 與 `next_page`。
 - Worker 只執行固定的查詢，不接受 Python 傳入任意 SQL。
 
-建議查詢參數使用 `device_id`、`start_unix`（含）和 `end_unix`（不含）；完整回應格式與分頁游標於 Worker 實作時定稿。
+查詢參數使用 `device_id`、`start_unix`（含）和 `end_unix`（不含）。
 
 ## 9. 建置與驗收流程
 
@@ -332,5 +332,5 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 - BMP280 的氣壓讀值、電池電量資料與裝置狀態資料目前不進入 `sensor_readings`。
 - 本版不保證完全斷電後保留尚未上傳資料；RTC 緩衝是揮發性儲存。
 - 本版假設每筆採樣已有有效 Unix 時間，不設計尚未校準時間的資料回推流程。
-- `worker/worker.js` 現有版本仍是初稿：使用 `temp_x100`／`hum_x100` 格式、單一 token、最多 300 筆，且沒有 Python 讀取 API。應依本文件的資料契約改成直接欄位 `temperature_c`／`relative_humidity_pct`、分離讀寫授權、容量導出的批次上限，以及受限的 GET API。
+- `worker/worker.js` 實作本文件所列的寫入與讀取 API。批次上限目前設為 500 筆，依 RTC 實測容量調整；部署前仍須建立 D1、套用 SQLite schema、設定 `DB` binding，以及分別設定 `DEVICE_WRITE_TOKEN` 與 `PYTHON_READ_TOKEN` secrets。
 - RTC 可用容量、Deep Sleep 功耗、Wi-Fi 連線耗電與實際續航均需在選定的開發板、Arduino／ESP-IDF 版本與電源電路上量測，不能只用晶片規格推算電池續航。
