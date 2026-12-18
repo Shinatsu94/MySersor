@@ -8,7 +8,7 @@
 
 | 檔案 | 用途 |
 | --- | --- |
-| [`worker.js`](worker.js) | Cloudflare Worker 入口；處理健康檢查、讀取及寫入 API。 |
+| [`worker.js`](worker.js) | Cloudflare Worker 入口；提供服務狀態檢查、讀取及寫入 API。 |
 | [`read_test.py`](read_test.py) | Python 讀取範例，分頁列出指定節點的感測資料。 |
 | [`csv_upload.py`](csv_upload.py) | 先查詢既有資料，再把 CSV 中新的讀值分批上傳。 |
 | `data.csv` | CSV 匯入資料；目前由 `.gitignore` 排除，不納入 Git。 |
@@ -45,7 +45,7 @@ Worker 透過 `env.DB` 使用此 binding；名稱必須是 `DB`。
 
 完成 binding 和 Secrets 設定後，儲存並部署 Worker。若已設定自訂網域，Python 範例中的 `WORKER_URL` 應使用該網址；目前範例使用 `https://dev.ainoland.com`。`workers.dev` 網址也可使用，但須確認 Cloudflare 安全設定允許 Python 用戶端請求。
 
-健康檢查路徑為 `GET /health`，回傳 `{"ok":true}`。健康檢查不會確認 D1 binding 或 token 是否正確；要確認讀取功能，請執行 `read_test.py`。
+服務狀態檢查路徑為 `GET /health`，回傳 `{"ok":true}`，表示 Worker 有回應。此檢查不會確認 D1 binding 或 token 是否正確；要確認讀取功能，請執行 `read_test.py`。
 
 ## API 使用方式
 
