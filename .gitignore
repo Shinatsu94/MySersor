@@ -10,6 +10,7 @@
 
 # Cloudflare local state
 .wrangler/
+worker/data.csv
 
 # Node dependencies
 node_modules/

@@ -22,8 +22,10 @@
 
 ### Ver 0.3.2
 - 更新時間：2026-12-18
-    - 更新並部署 Cloudflare Worker，支援以分離的裝置寫入與 Python 讀取 token 驗證 API。
-    - 新增 Python 讀取 API 範例，使用自訂網域連線並從本機金鑰檔載入讀取 token。
+    - 新增 Python 讀取 API 範例，並確認可透過自訂網域成功讀取 D1 感測資料。
+    - 新增 `worker/csv_upload.py`，可讀取 CSV、先查詢 D1 並略過已存在或 CSV 內重複的時間戳，再分批上傳新讀值。
+    - 將 `worker/data.csv` 加入 `.gitignore`，避免 CSV 資料檔被 Git 追蹤及上傳至 GitHub。
+    - 新增 [`worker/README.md`](worker/README.md)，說明 Worker API、Cloudflare 設定及 Python 工具的使用方式。
 
 
 
@@ -48,7 +50,7 @@
 | `README.md` | 專案總覽、共用架構與 API 規格；重要的跨模組變更應同步更新此文件。                                           |
 | `docs/`     | 開發流程、設計草稿、學習單及其他專題文件。以本 README 的現行規格為準；舊版文件供參考。                      |
 | `sql/`      | 資料庫結構檔；`schema_sqlite.sql` 是 Cloudflare D1 使用的 SQLite schema，`schema_mysql.sql` 為 MySQL 版本。 |
-| `worker/`   | Cloudflare Worker 程式與其部署相關檔案。目前 Worker 程式入口為 [`worker/worker.js`](worker/worker.js)。     |
+| `worker/`   | Cloudflare Worker 程式與部署相關工具；入口為 [`worker/worker.js`](worker/worker.js)，設定與使用方式見 [`worker/README.md`](worker/README.md)。 |
 | `firmware/` | ESP32-C3 感測節點韌體與相關硬體程式。                                                                       |
 | `python/`   | Python 資料讀取與分析程式，包含日／週溫濕度統計等後續作業。                                                 |
 
