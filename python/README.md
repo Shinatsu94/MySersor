@@ -58,6 +58,7 @@
 | `sql/schema_sqlite.sql` | 正式 SQLite 資料庫結構檔（程式亦支援直接放在專案根目錄）。 |
 | `worker/PYTHON_READ_TOKEN.key` | 雲端讀取專用 API 金鑰（僅限本機保存，請勿提交至 GitHub）。 |
 | `mysensor_v03.db` | 執行後自動依 `schema_sqlite.sql` 建立的本機快取資料庫（請勿提交至 GitHub）。 |
+| `sensor_test_data.sql` | 單元測試（`tests/test_analyzer.py`）使用的回歸基準測試資料（50 筆原始／45 筆有效）。 |
 
 ## 2. 環境需求與執行方式
 
