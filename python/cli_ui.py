@@ -163,7 +163,10 @@ class InteractiveSensorRepository(SensorRepository):
         candidates = []
         if sql_file_path:
             candidates.append(sql_file_path)
-        candidates.extend([os.path.join("sql", "schema_sqlite.sql"), "schema_sqlite.sql"])
+        candidates.extend([
+            os.path.join(PROJECT_DIR, "sql", "schema_sqlite.sql"),
+            os.path.join(CURRENT_DIR, "schema_sqlite.sql"),
+            ])
 
         for path in candidates:
             if os.path.exists(path):
