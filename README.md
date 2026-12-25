@@ -31,6 +31,7 @@
 - 更新時間：2026-12-25
     - 將組員完成的 Python 溫濕度資料讀取與分析程式整合至 `python/`，包含 CLI、本機 SQLite 快取、資料清洗、舒適度提示、歷史統計與相關文件及測試資料；使用方式見 [`python/README.md`](python/README.md)。
     - 在 `.gitignore` 加入 `*.db`，排除 Python 執行時建立的本機 SQLite 資料庫，避免將快取資料提交至 GitHub。
+    - 在 `.gitignore` 加入 `__pycache__/` 與 `*.pyc`，避免追蹤 Python 執行快取檔。
 
 
 

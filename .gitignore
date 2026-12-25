@@ -8,6 +8,8 @@
 *.pem
 *.key
 *.db
+__pycache__/
+*.pyc
 
 # Cloudflare local state
 .wrangler/
