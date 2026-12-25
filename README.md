@@ -27,6 +27,11 @@
     - 將 `worker/data.csv` 加入 `.gitignore`，避免 CSV 資料檔被 Git 追蹤及上傳至 GitHub。
     - 新增 [`worker/README.md`](worker/README.md)，說明 Worker API、Cloudflare 設定及 Python 工具的使用方式。
 
+### Ver 0.4.1
+- 更新時間：2026-12-25
+    - 將組員完成的 Python 溫濕度資料讀取與分析程式整合至 `python/`，包含 CLI、本機 SQLite 快取、資料清洗、舒適度提示、歷史統計與相關文件及測試資料；使用方式見 [`python/README.md`](python/README.md)。
+    - 在 `.gitignore` 加入 `*.db`，排除 Python 執行時建立的本機 SQLite 資料庫，避免將快取資料提交至 GitHub。
+
 
 
 ## 1. 文件目的與依據
