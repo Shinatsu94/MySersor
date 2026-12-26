@@ -4,21 +4,26 @@
   Behavior follows README.md:
   - Sample every 60 seconds.
   - Keep readings in RTC memory during Deep Sleep.
-  - POST buffered readings to the Cloudflare Worker every 60 minutes.
+  - POST buffered readings to the Cloudflare Worker every 60 minutes,
+    or immediately when the BOOT button wakes the board.
   - Keep buffered readings unless the Worker confirms the full batch.
-  - Retry a failed upload after another 60 minutes.
+  - Retry a failed scheduled upload after another 60 minutes.
 
   Fill the blank settings below before uploading. Do not commit real tokens.
 */
 
 #include <Wire.h>
 #include <WiFi.h>
+#include <WiFiMulti.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
 #include <math.h>
 #include <esp_sleep.h>
 #include "private_config.h"
+
+WiFiMulti wifiMulti;
+bool wifiNetworksAdded = false;
 
 // ---------------------------- User settings ----------------------------
 
@@ -28,15 +33,50 @@ const char WORKER_URL[] = "https://dev.ainoland.com/api/readings";
 // For the user's NodeMCU-32 / classic ESP32 wiring. Change these for ESP32-C3.
 const int SDA_PIN = 21;
 const int SCL_PIN = 22;
+const gpio_num_t BOOT_BUTTON_GPIO = GPIO_NUM_0;  // Built-in BOOT button, active LOW.
+const uint8_t STATUS_LED_PIN = 2;                // Built-in blue LED, active HIGH.
 const uint8_t AHT30_ADDR = 0x38;
 
 const uint32_t SAMPLE_INTERVAL_SECONDS = 60;
-const uint32_t UPLOAD_INTERVAL_SECONDS = 5 * 60;
+const uint32_t UPLOAD_INTERVAL_SECONDS = 60 * 60;
 const uint8_t MAX_SENSOR_READ_ATTEMPTS = 10;
 const uint32_t SENSOR_RETRY_DELAY_MS = 1000;
 const uint16_t RTC_BUFFER_CAPACITY = 500;
 const uint32_t RTC_MAGIC = 0x4D595331;  // "MYS1"
 const uint16_t RTC_VERSION = 1;
+
+// ---------------------------- Status LED -------------------------------
+
+void statusLedOff() {
+  digitalWrite(STATUS_LED_PIN, LOW);
+}
+
+void statusLedPulses(uint8_t count, uint16_t onMs, uint16_t offMs) {
+  for (uint8_t i = 0; i < count; i++) {
+    digitalWrite(STATUS_LED_PIN, HIGH);
+    delay(onMs);
+    statusLedOff();
+    if (i + 1 < count) delay(offMs);
+  }
+}
+
+void indicateSampleSuccess() {
+  statusLedPulses(1, 70, 0);
+}
+
+void indicateSensorFailure() {
+  statusLedPulses(2, 100, 120);
+}
+
+void indicateUploadSuccess() {
+  digitalWrite(STATUS_LED_PIN, HIGH);
+  delay(700);
+  statusLedOff();
+}
+
+void indicateUploadFailure() {
+  statusLedPulses(5, 100, 120);
+}
 
 // ---------------------------- RTC ring buffer --------------------------
 
@@ -77,7 +117,13 @@ void resetRtcBuffer(uint32_t nowUnix) {
   rtcBuffer.nextUploadUnix = nowUnix + UPLOAD_INTERVAL_SECONDS;
 }
 
-void appendReading(const Reading &reading) {
+void appendReading(uint32_t timestampUnix, int16_t temperatureCentiC,
+                   uint16_t humidityCentiPct) {
+  Reading reading;
+  reading.timestampUnix = timestampUnix;
+  reading.temperatureCentiC = temperatureCentiC;
+  reading.humidityCentiPct = humidityCentiPct;
+
   if (rtcBuffer.count == RTC_BUFFER_CAPACITY) {
     // Full: overwrite the oldest entry and advance the head.
     rtcBuffer.readings[rtcBuffer.tail] = reading;
@@ -260,40 +306,70 @@ bool readAht30WithRetries(float &temperatureC, float &humidityPct,
 // ---------------------------- Wi-Fi and time ---------------------------
 
 bool settingsAreFilled() {
-  return WIFI_SSID[0] != '\0' && WIFI_PASSWORD[0] != '\0' &&
-         DEVICE_ID[0] != '\0' && DEVICE_WRITE_TOKEN[0] != '\0';
+  bool hasWifiNetwork = false;
+  for (size_t i = 0; i < WIFI_NETWORK_COUNT; i++) {
+    if (WIFI_NETWORKS[i].ssid[0] != '\0') {
+      hasWifiNetwork = true;
+      break;
+    }
+  }
+  return hasWifiNetwork && DEVICE_ID[0] != '\0' &&
+         DEVICE_WRITE_TOKEN[0] != '\0';
 }
 
 bool connectWifi(uint32_t timeoutMs = 20000) {
-  if (WIFI_SSID[0] == '\0' || WIFI_PASSWORD[0] == '\0') {
-    Serial.println("請先填入 WIFI_SSID 與 WIFI_PASSWORD。");
-    return false;
+  if (!wifiNetworksAdded) {
+    uint8_t addedCount = 0;
+    for (size_t i = 0; i < WIFI_NETWORK_COUNT; i++) {
+      if (WIFI_NETWORKS[i].ssid[0] == '\0') continue;
+      wifiMulti.addAP(WIFI_NETWORKS[i].ssid, WIFI_NETWORKS[i].password);
+      addedCount++;
+    }
+    wifiNetworksAdded = true;
+    if (addedCount == 0) {
+      Serial.println("請在 private_config.h 至少填入一組 Wi-Fi SSID。");
+      return false;
+    }
+    Serial.print("已設定 Wi-Fi 網路數：");
+    Serial.println(addedCount);
+  }
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Wi-Fi 已連線：");
+    Serial.println(WiFi.SSID());
+    return true;
   }
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   uint32_t startedAt = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - startedAt < timeoutMs) {
-    delay(250);
+    wifiMulti.run(500);
+    delay(100);
   }
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("Wi-Fi 連線失敗。");
+    Serial.println("所有已設定的 Wi-Fi 網路都連線失敗。");
     return false;
   }
-  Serial.println("Wi-Fi 已連線。");
+
+  Serial.print("Wi-Fi 已連線：");
+  Serial.println(WiFi.SSID());
   return true;
 }
 
 bool syncUtcTime(uint32_t &timestampUnix) {
-  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com");
+  configTime(0, 0, "pool.ntp.org", "time.cloudflare.com", "time.google.com");
   time_t now = time(nullptr);
   uint32_t startedAt = millis();
-  while (now < 1700000000 && millis() - startedAt < 15000) {
+  while (now < 1700000000 && millis() - startedAt < 30000) {
     delay(250);
     now = time(nullptr);
   }
-  if (now < 1700000000 || (uint64_t)now > 0xFFFFFFFFULL) {
-    Serial.println("NTP 時間同步失敗或時間超出 Unix 秒欄位範圍。");
+  if (now < 1700000000) {
+    Serial.println("NTP 同步逾時：尚未取得有效 UTC 時間。");
+    return false;
+  }
+  if ((uint64_t)now > 0xFFFFFFFFULL) {
+    Serial.println("UTC 時間超出目前 32-bit Unix 秒欄位範圍。");
     return false;
   }
   timestampUnix = (uint32_t)now;
@@ -408,10 +484,13 @@ void turnOffNetwork() {
 }
 
 void sleepForNextSample() {
+  statusLedOff();
   turnOffNetwork();
   Serial.println("進入 Deep Sleep，60 秒後採樣。");
   Serial.flush();
   esp_sleep_enable_timer_wakeup((uint64_t)SAMPLE_INTERVAL_SECONDS * 1000000ULL);
+  // The built-in BOOT button pulls GPIO0 low and can request an early wake.
+  esp_sleep_enable_ext0_wakeup(BOOT_BUTTON_GPIO, 0);
   esp_deep_sleep_start();
 }
 
@@ -419,6 +498,8 @@ void sleepForNextSample() {
 
 void setup() {
   Serial.begin(115200);
+  pinMode(STATUS_LED_PIN, OUTPUT);
+  statusLedOff();
   delay(300);
   Serial.println("\nMySensor ESP32 節點啟動");
 
@@ -430,18 +511,36 @@ void setup() {
   bool bufferValid = rtcBufferIsValid();
   esp_sleep_wakeup_cause_t wakeCause = esp_sleep_get_wakeup_cause();
   bool timerWake = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
+  bool buttonWake = wakeCause == ESP_SLEEP_WAKEUP_EXT0;
+
+  if (buttonWake) {
+    pinMode((uint8_t)BOOT_BUTTON_GPIO, INPUT_PULLUP);
+    // Consume the press once; otherwise a held button would wake the chip again
+    // immediately after it returns to Deep Sleep.
+    while (digitalRead((uint8_t)BOOT_BUTTON_GPIO) == LOW) {
+      delay(20);
+    }
+    delay(40);  // Debounce the release.
+    Serial.println("BOOT 按鈕喚醒；本輪將立即嘗試上傳緩衝資料。");
+  }
 
   uint32_t sampleTimestamp = 0;
   bool networkReady = false;
 
-  if (!bufferValid || !timerWake) {
+  if (!bufferValid || (!timerWake && !buttonWake)) {
     Serial.println("冷啟動或 RTC 緩衝無效；先連線取得 UTC 時間。");
     if (!settingsAreFilled()) {
       Serial.println("請先填入 Wi-Fi、device_id 和 DEVICE_WRITE_TOKEN 設定。");
       sleepForNextSample();
       return;
     }
-    if (!connectWifi() || !syncUtcTime(sampleTimestamp)) {
+    if (!connectWifi()) {
+      Serial.println("尚無有效 RTC 時間且 Wi-Fi 未連線；稍後再嘗試初始化。");
+      sleepForNextSample();
+      return;
+    }
+    if (!syncUtcTime(sampleTimestamp)) {
+      Serial.println("冷啟動需要有效 NTP 時間；保留初始化狀態並稍後重試。");
       sleepForNextSample();
       return;
     }
@@ -454,12 +553,16 @@ void setup() {
     Serial.println(" 筆讀值。");
   }
 
-  bool uploadDue = sampleTimestamp >= rtcBuffer.nextUploadUnix;
+  bool uploadDue = buttonWake || sampleTimestamp >= rtcBuffer.nextUploadUnix;
   if (uploadDue && !networkReady) {
-    uint32_t syncedTimestamp = 0;
-    if (connectWifi() && syncUtcTime(syncedTimestamp)) {
-      sampleTimestamp = syncedTimestamp;
+    if (connectWifi()) {
       networkReady = true;
+      uint32_t syncedTimestamp = 0;
+      if (syncUtcTime(syncedTimestamp)) {
+        sampleTimestamp = syncedTimestamp;
+      } else {
+        Serial.println("沿用 RTC 時間軸；NTP 失敗不阻止既有資料上傳。");
+      }
     } else {
       Serial.println("本次上傳時段無法連線；保留緩衝資料，稍後重試。");
     }
@@ -472,6 +575,26 @@ void setup() {
     // Keep the synthetic RTC timeline moving even though this cycle has no
     // valid reading. The next timer wake then receives a later timestamp.
     rtcBuffer.lastTimestampUnix = sampleTimestamp + sensorWaitSeconds;
+    indicateSensorFailure();
+
+    bool uploadRequested = buttonWake ||
+                           rtcBuffer.lastTimestampUnix >= rtcBuffer.nextUploadUnix;
+    if (uploadRequested) {
+      if (rtcBuffer.count > 0 && !networkReady && connectWifi()) {
+        // Existing readings already have timestamps, so NTP is not required
+        // for this upload attempt.
+        networkReady = true;
+      }
+      if (rtcBuffer.count > 0) {
+        if (networkReady && uploadReadings()) {
+          indicateUploadSuccess();
+        } else {
+          Serial.println("上傳未成功；RTC 資料保留。");
+          indicateUploadFailure();
+        }
+      }
+      rtcBuffer.nextUploadUnix = rtcBuffer.lastTimestampUnix + UPLOAD_INTERVAL_SECONDS;
+    }
     Serial.println("本輪沒有有效讀值；保留既有緩衝資料並進入 Deep Sleep。");
     sleepForNextSample();
     return;
@@ -484,7 +607,9 @@ void setup() {
   reading.timestampUnix = sampleTimestamp;
   reading.temperatureCentiC = (int16_t)lroundf(temperatureC * 100.0f);
   reading.humidityCentiPct = (uint16_t)lroundf(humidityPct * 100.0f);
-  appendReading(reading);
+  appendReading(reading.timestampUnix, reading.temperatureCentiC,
+                reading.humidityCentiPct);
+  indicateSampleSuccess();
 
   Serial.print("採樣 UTC Unix：");
   Serial.print(sampleTimestamp);
@@ -498,26 +623,36 @@ void setup() {
   Serial.println(RTC_BUFFER_CAPACITY);
 
   // A prolonged sensor retry can pass the scheduled upload time.
-  if (sampleTimestamp >= rtcBuffer.nextUploadUnix && !networkReady) {
-    uint32_t syncedTimestamp = 0;
-    if (connectWifi() && syncUtcTime(syncedTimestamp)) {
-      sampleTimestamp = syncedTimestamp;
-      rtcBuffer.lastTimestampUnix = sampleTimestamp;
-      uint16_t newest = (rtcBuffer.tail + RTC_BUFFER_CAPACITY - 1) % RTC_BUFFER_CAPACITY;
-      rtcBuffer.readings[newest].timestampUnix = sampleTimestamp;
+  if ((buttonWake || sampleTimestamp >= rtcBuffer.nextUploadUnix) && !networkReady) {
+    if (connectWifi()) {
       networkReady = true;
+      uint32_t syncedTimestamp = 0;
+      if (syncUtcTime(syncedTimestamp)) {
+        sampleTimestamp = syncedTimestamp;
+        rtcBuffer.lastTimestampUnix = sampleTimestamp;
+        uint16_t newest = (rtcBuffer.tail + RTC_BUFFER_CAPACITY - 1) % RTC_BUFFER_CAPACITY;
+        rtcBuffer.readings[newest].timestampUnix = sampleTimestamp;
+      } else {
+        Serial.println("沿用 RTC 時間軸；NTP 失敗不阻止既有資料上傳。");
+      }
     } else {
       Serial.println("到達上傳時間但無法連線；讀值保留在 RTC 緩衝區。");
     }
   }
 
-  if (sampleTimestamp >= rtcBuffer.nextUploadUnix) {
+  if (buttonWake || sampleTimestamp >= rtcBuffer.nextUploadUnix) {
     if (!networkReady) {
       Serial.println("上傳未執行；RTC 資料保留，下次上傳時段再重試。");
+      indicateUploadFailure();
+    } else if (rtcBuffer.count == 0) {
+      Serial.println("緩衝區沒有讀值，不送出空批次。");
     } else {
       bool uploaded = uploadReadings();
       if (!uploaded) {
         Serial.println("上傳失敗；RTC 資料保留。");
+        indicateUploadFailure();
+      } else {
+        indicateUploadSuccess();
       }
     }
     // README retry rule: after either success or failure, try again in 60 min.
