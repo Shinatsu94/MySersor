@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import os
 
 import pandas as pd
 
@@ -12,7 +13,7 @@ from core_v3.analytics import (
     filter_valid_readings,
 )
 from core_v3.cloud_repository import CloudSensorRepository
-from core_v3.config import DATABASE_PATH
+from config import DATABASE_PATH
 from core_v3.local_repository import LocalSensorRepository
 from core_v3.models import SensorThresholds
 
@@ -107,6 +108,11 @@ class MySensorUserUI:
         print("7. 驗證讀取金鑰無法寫入（POST 權限測試）")
         print("0. 離開系統")
         print("============================================")
+
+    @staticmethod
+    def clear_screen() -> None:
+        """依作業系統清除目前命令視窗內容。"""
+        os.system("cls" if os.name == "nt" else "clear")
 
     def show_current_status(self) -> None:
         """顯示最新有效讀值及依溫濕度計算的舒適度提示。"""
@@ -306,6 +312,8 @@ class MySensorUserUI:
             "7": self.verify_read_only_permission,
         }
         while True:
+            # 每次進入主選單前清除上一階段內容，讓畫面只保留最新狀態。
+            self.clear_screen()
             self.print_menu()
             choice = input("請選擇功能 (0-7)：").strip()
             if choice == "0":
@@ -318,6 +326,8 @@ class MySensorUserUI:
                 handler()
                 # 保留操作結果畫面，等使用者確認後才顯示下一輪選單。
                 self.wait_for_continue()
+                # 使用者準備回主選單時重新同步，主畫面狀態即反映最新結果。
+                self.sync_from_cloud(silent=True)
 
 
 if __name__ == "__main__":

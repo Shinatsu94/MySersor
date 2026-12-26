@@ -46,6 +46,11 @@
     - CLI 功能執行完成後會等待使用者輸入並按 Enter，再返回主選單，方便閱讀操作結果。
     - 介面中顯示的量測時間、手動新增時間、歷史紀錄時間與同步時間統一採台灣時間 UTC+8；資料庫仍以 UTC 儲存時間。
 
+### Ver 0.4.4
+- 更新時間：2026-12-26
+    - 依目前程式更新根目錄、Worker 與 Python 說明文件，並新增韌體操作說明。
+    - Worker `GET /api/readings` 加入雲端節點名稱 `node_name`；Python 本機同步以 D1 的 `sensor_nodes.name` 更新節點名稱。
+
 
 
 ## 1. 文件目的與依據
@@ -70,13 +75,13 @@
 | `docs/`     | 開發流程、設計草稿、學習單及其他專題文件。以本 README 的現行規格為準；舊版文件供參考。                      |
 | `sql/`      | 資料庫結構檔；`schema_sqlite.sql` 是 Cloudflare D1 使用的 SQLite schema，`schema_mysql.sql` 為 MySQL 版本。 |
 | `worker/`   | Cloudflare Worker 程式與部署相關工具；入口為 [`worker/worker.js`](worker/worker.js)，設定與使用方式見 [`worker/README.md`](worker/README.md)。 |
-| `firmware/` | ESP32-C3 感測節點韌體與相關硬體程式。                                                                       |
-| `python/`   | Python 資料讀取與分析程式，包含日／週溫濕度統計等後續作業。                                                 |
+| `firmware/` | ESP32 感測節點韌體與 AHT30 測試程式；建置和設定方式見 [`firmware/README.md`](firmware/README.md)。         |
+| `python/`   | Python v3 命令列介面、Worker 讀取、本機 SQLite 快取與溫濕度分析；操作方式見 [`python/README.md`](python/README.md)。 |
 
 ### Python 目錄作業規範
 
 - Python 程式、模組專屬設定範例與操作文件放在 `python/`，不要散放於專案根目錄。
-- 在 `python/README.md` 說明執行環境、安裝與執行方式、必要設定值、資料輸入與輸出，以及分析結果的解讀方式。Python 版本與套件管理方式由負責組員實作時確認，並記錄於該文件。
+- Python v3 入口為 `python/cli_ui_v3.py`，共用設定位於 `python/config.py`，核心模組位於 `python/core_v3/`；安裝與操作方式見 `python/README.md`。
 - 資料透過本 README §8.2 的 Worker `GET /api/readings` 讀取 API 取得；使用分頁及節點、時間範圍條件。Python 不直接連線 D1，也不傳送任意 SQL。
 - Python 使用專用的 `PYTHON_READ_TOKEN`，不得使用裝置寫入 token。真實 token、密碼及其他憑證只能存在本機環境設定或安全的憑證儲存區，不得提交至 GitHub；可提交不含真實值的 `.env.example`。
 - 以台灣當地日／週分組計算平均時，依本 README §5.3 的 UTC+8 時間規則處理；資料庫仍以 UTC 保存時間。
@@ -134,7 +139,7 @@
 
 ```mermaid
 flowchart LR
-  Sensor[AHT20 溫濕度讀值] --> Rule[程式內的環境條件規則]
+  Sensor[AHT30 溫濕度讀值] --> Rule[程式內的環境條件規則]
   Rule -->|條件成立| IR[紅外線發射器]
   Remote[使用者遠端操作] --> RemotePath[遠端控制路徑：待設計]
   RemotePath --> IR
@@ -145,11 +150,12 @@ flowchart LR
 
 ## 3. 已確認的系統設計
 
-- 開發板以 ESP32-C3 SuperMini 為基準。
-- 感測元件為 AHT20 + BMP280 整合模組；目前只使用 AHT20 的溫度與濕度讀值。
+- 專題規劃以 ESP32-C3 SuperMini 為目標；目前 `firmware/esp32s-001/esp32s-001.ino` 的 I2C 腳位設定及註解仍以傳統 ESP32／NodeMCU-32 為準，若使用 ESP32-C3 必須先核對並調整腳位。
+- 目前韌體讀取 AHT30（I2C 位址 `0x38`）；BMP280 尚未納入採樣與上傳流程。
 - 每分鐘採集一次溫度與濕度。
 - 開發板兩次採集間進入 Deep Sleep；待傳資料保存在 RTC 保留記憶體，不寫入 Flash。
-- 一般情況每 60 分鐘嘗試上傳一次。上傳失敗後保留資料，於下一個 60 分鐘週期重試。
+- 目前韌體常數設定為每 5 分鐘嘗試上傳一次；若失敗則保留資料，約 5 分鐘後再試。這與早期規格草案的 60 分鐘週期不同。
+- 韌體每次最多嘗試 10 次 AHT30 讀取，兩次嘗試間隔 1 秒；RTC 環形緩衝容量設定為 500 筆。
 - 成功上傳並取得完整確認後，才釋放該批緩衝空間。
 - 緩衝空間不足時採環形緩衝區策略，覆寫最舊資料。
 - 節點需先人工登錄於 `sensor_nodes`。裝置只傳節點 ID 及感測讀值。
@@ -160,7 +166,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  Sensor[ESP32-C3 + AHT20/BMP280]
+  Sensor[ESP32 + AHT30；BMP280 尚未使用]
   Buffer[RTC 保留記憶體環形緩衝區]
   Worker[Cloudflare Worker<br/>寫入 API + 讀取 API]
   D1[(Cloudflare D1)]
@@ -170,8 +176,8 @@ flowchart LR
   IR[紅外線發射器]
   AC[冷氣]
 
-  Sensor -->|每分鐘讀取 AHT20| Buffer
-  Buffer -->|每 60 分鐘 HTTPS POST| Worker
+  Sensor -->|每分鐘讀取 AHT30| Buffer
+  Buffer -->|每 5 分鐘 HTTPS POST| Worker
   Worker -->|驗證、批次寫入| D1
   D1 -->|查詢| Worker
   Python -->|HTTPS GET| Worker
@@ -209,8 +215,8 @@ Worker 是開發板與 D1 之間的受控 HTTPS 入口。Python 也透過同一�
 | `device_id`             | 所屬節點             | 裝置上傳；必須是已登錄且啟用的節點               |
 | `timestamp_unix`        | 採樣時間             | 裝置上傳的 Unix 秒數                             |
 | `measured_at_utc`       | UTC 採樣時間         | 資料庫從 `timestamp_unix` 自動產生，不由裝置提供 |
-| `temperature_c`         | 攝氏溫度             | AHT20 讀值                                       |
-| `relative_humidity_pct` | 濕度百分比           | AHT20 讀值，範圍 0–100                           |
+| `temperature_c`         | 攝氏溫度             | AHT30 讀值                                       |
+| `relative_humidity_pct` | 濕度百分比           | AHT30 讀值，範圍 0–100                           |
 | `received_at`           | 資料庫收到資料的時間 | 資料庫自動填入，與採樣時間不同                   |
 
 `(device_id, timestamp_unix)` 是唯一鍵。同一節點同一秒最多一筆資料，可讓裝置在不確定上次是否收到回覆時安全重送。每筆讀值必須屬於一台節點；一台節點可以暫時沒有讀值，也可以有多筆讀值。
@@ -224,12 +230,12 @@ Worker 是開發板與 D1 之間的受控 HTTPS 入口。Python 也透過同一�
 每次定時喚醒後依序執行：
 
 1. 判斷 RTC 緩衝區是否有有效的標記與版本；若為首次啟動或 RTC 資料失效，初始化緩衝區。
-2. 讀取 AHT20 溫度與濕度。BMP280 暫不加入採集或上傳資料流程。
+2. 讀取 AHT30 溫度與濕度。BMP280 暫不加入採集或上傳資料流程。
 3. 取得本次採樣的 Unix 秒數，將時間戳與溫溼度資料加入 RTC 環形緩衝區。
 4. 若尚未到上傳時間，設定下一次 60 秒定時喚醒並進入 Deep Sleep。
 5. 若到上傳時間，嘗試連線並將緩衝資料批次送往 Worker。
-6. 只有在 Worker 回覆成功、節點 ID 相符且確認筆數等於送出筆數時，才移除該批資料。若連線失敗、回覆失敗或等待逾時，保留資料並排定下一次 60 分鐘後重試。
-7. 關閉 Wi-Fi 與指示燈，進入下一次 Deep Sleep。
+6. 只有在 Worker 回覆成功、節點 ID 相符且確認筆數等於送出筆數時，才移除該批資料。若連線失敗、回覆失敗或等待逾時，保留資料並依韌體目前的 5 分鐘週期重試。
+7. 關閉 Wi-Fi，進入下一次 Deep Sleep。
 
 緩衝區採固定大小環形結構。新增資料時若空間已滿，移動最舊資料的讀取位置並寫入新資料。上傳成功後可重設已確認資料的索引與筆數，無須逐筆清除記憶體內容。
 
@@ -238,6 +244,8 @@ RTC 緩衝區是揮發性儲存：Deep Sleep 期間保留，但完全斷電、�
 ## 7. RTC 緩衝容量初估
 
 ESP32-C3 晶片規格列有 **8 KiB RTC FAST SRAM**；C3 使用 RTC FAST memory，`RTC_DATA_ATTR` 資料可在 Deep Sleep 期間保留。這不是「8 KiB RTC 慢速記憶體」。板級與韌體實際可用容量仍須查看最終建置產物的記憶體配置。[ESP32-C3 Datasheet](https://documentation.espressif.com/esp32-c3_datasheet_en.html)、[ESP32-C3 Sleep Modes](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c3/api-reference/system/sleep_modes.html)
+
+此容量估算以 ESP32-C3 為專題目標；目前主韌體的 GPIO 設定仍以傳統 ESP32 為準，確認實際板型與腳位後再套用容量及接線假設。
 
 目前只有 Unix 秒數、溫度與濕度，可用緊湊資料格式估算：
 
@@ -301,7 +309,7 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 - 方法與路徑：`GET /api/readings`
 - 授權標頭：`Authorization: Bearer <PYTHON_READ_TOKEN>`
 - 允許依 `device_id`、起訖 Unix 時間範圍查詢。
-- 回應包含 `device_id`、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct`、`received_at`；預設每頁 100 筆，可用 `limit`（1–500）及從 1 開始的 `page` 分頁。回應提供 `has_more` 與 `next_page`。
+- 回應包含 `device_id`、雲端節點名稱 `node_name`、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct`、`received_at`；預設每頁 100 筆，可用 `limit`（1–500）及從 1 開始的 `page` 分頁。回應提供 `has_more` 與 `next_page`。
 - Worker 只執行固定的查詢，不接受 Python 傳入任意 SQL。
 
 查詢參數使用 `device_id`、`start_unix`（含）和 `end_unix`（不含）。
@@ -316,7 +324,7 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 
 ### 階段二：感測器與 RTC 緩衝
 
-1. 確認 I2C 可讀取 AHT20；BMP280 只確認硬體存在，暫不納入資料寫入。
+1. 確認 I2C 可讀取 AHT30；BMP280 只確認硬體存在，暫不納入資料寫入。
 2. 測量實際緊湊資料結構大小與 RTC 可用配置，計算緩衝容量。
 3. 測試每分鐘新增一筆資料、Deep Sleep 後保留緩衝狀態，以及緩衝滿時覆寫最舊資料。
 4. 測試完全斷電或 RTC 狀態失效時重新初始化，不讀取垃圾資料。
@@ -338,7 +346,7 @@ Worker 負責驗證欄位與數值、確認節點存在且啟用、使用參數�
 ### 階段五：續航與離線測試
 
 1. 記錄每分鐘採樣、Deep Sleep、Wi-Fi 連線與批次上傳的實測電流。
-2. 初始使用每 60 分鐘上傳一次；依續航與資料新鮮度需求調整設定。
+2. 目前韌體以每 5 分鐘上傳為設定；需實測電流後再依續航與資料新鮮度需求調整 `UPLOAD_INTERVAL_SECONDS`。
 3. 模擬短暫離線與長時間離線，確認離線資料可保留至緩衝容量上限，緩衝滿後依規則覆寫最舊資料。
 4. 恢復網路後確認資料可補傳、成功確認後緩衝區釋放，資料庫沒有重複讀值。
 

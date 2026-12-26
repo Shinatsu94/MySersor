@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from core_v3.config import DEVICE_ID, TOKEN_PATH, WORKER_URL
+from config import DEVICE_ID, TOKEN_PATH, WORKER_URL
 
 
 class CloudSensorRepository:
@@ -91,6 +91,7 @@ class CloudSensorRepository:
         # 空結果也回傳固定欄位，讓後續資料庫同步程式不需處理不同欄位形狀。
         columns = [
             "device_id",
+            "node_name",
             "timestamp_unix",
             "measured_at_utc",
             "temperature_c",

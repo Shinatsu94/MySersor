@@ -82,7 +82,9 @@ Worker 透過 `env.DB` 使用此 binding；名稱必須是 `DB`。
 | `limit` | 每頁筆數，預設 100，範圍 1–500。 |
 | `page` | 頁碼，從 1 開始，預設 1。 |
 
-回應包含 `readings` 陣列和分頁資訊 `has_more`、`next_page`。讀值欄位包括 `device_id`、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct` 和 `received_at`。Worker 僅執行固定查詢，不接受任意 SQL。
+回應包含 `readings` 陣列和分頁資訊 `has_more`、`next_page`。讀值欄位包括 `device_id`、`node_name`（來自雲端 `sensor_nodes.name`）、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct` 和 `received_at`。Worker 僅執行固定查詢，不接受任意 SQL。
+
+Python v3 會以 `node_name` 更新本機節點資料，因此若雲端仍執行舊版 Worker，請先部署包含 `node_name` 查詢欄位的目前 `worker.js`。節點名稱的來源是 D1 `sensor_nodes.name`，不在 Python 設定檔中另存一份預設名稱。
 
 ## Python 範例
 
@@ -94,6 +96,8 @@ python csv_upload.py
 ```
 
 程式會依 `__file__` 從程式所在目錄讀取 token 和 CSV，因此從本目錄執行最容易理解；程式不會將 token 印出。執行前確認 `DEVICE_ID`、`WORKER_URL` 和本機 token 檔符合你的設定。
+
+`read_test.py` 與 `csv_upload.py` 各自有 `DEVICE_ID`、`WORKER_URL` 常數，必須使用已登錄於 D1 的節點 ID 和對應 Worker 網址；它們不會自動讀取 `python/config.py`。
 
 ### `read_test.py`
 

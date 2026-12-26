@@ -1,162 +1,99 @@
-# MySensor Python 居家環境溫濕度管家（CLI）
+# MySensor Python 溫濕度 CLI
 
-## 0. 版本資訊與更新紀錄
+## 版本紀錄
 
-### Ver 0.4.1
+### Ver 0.4.4
 
-* 更新時間：2026-12-25
+- 更新時間：2026-12-26
+- 更新本文件以對齊目前 v3 程式結構與操作方式。
+- Worker 讀值 API 可回傳雲端節點名稱 `node_name`；本機同步以 D1 的 `sensor_nodes.name` 更新節點資料。
+- v3 操作畫面在每個功能結束後等待使用者確認，返回主選單前自動同步，畫面時間以台灣時間 UTC+8 顯示。
 
-  * 將 Worker URL、節點 ID、讀取金鑰路徑與本機資料庫名稱集中為檔案開頭的設定常數。
+## 功能與資料流
 
-  * 讀取金鑰路徑改以 `cli_ui.py` 所在位置推算專案根目錄，避免依賴啟動程式時的工作目錄。
+Python CLI 透過 Cloudflare Worker 的 `GET /api/readings` 讀取雲端資料，依分頁取得讀值後同步至本機 SQLite `data.db`。查詢、舒適度提示、健康檢查及歷史統計皆使用本機資料；沒有網路時仍可讀取已快取資料。
 
-  * 本機 SQLite 快取資料庫改名為 `data.db`，並放在 `python/` 目錄。
+```text
+Cloudflare Worker GET API → Python v3 → python/data.db → CLI 查詢與分析
+```
 
-### Ver 0.3.5
+資料庫時間以 UTC 儲存。CLI 顯示時間、日期篩選及日／週分組皆使用台灣時間 UTC+8。
 
-* 更新時間：2026-12-24
+## 檔案結構
 
-  * 選單 `3`（手動新增一筆溫濕度紀錄）改為直接連動 `self.thresholds`，輸入提示與邊界防呆檢查會隨合理數值範圍（預設溫度 `0–60°C`、濕度 `0–100%`）自動更新，避免前後門檻不一致。
+| 路徑 | 用途 |
+| --- | --- |
+| `cli_ui_v3.py` | v3 互動式命令列入口，負責選單、提示與結果呈現。 |
+| `config.py` | Worker 網址、節點 ID、金鑰、schema 與本機資料庫路徑等共用設定。 |
+| `core_v3/cloud_repository.py` | Worker API 分頁讀取與讀取金鑰權限驗證。 |
+| `core_v3/local_repository.py` | SQLite 建立、查詢、批次同步及手動寫入。 |
+| `core_v3/analytics.py` | 合理範圍過濾、舒適度提示、整體／每日／每週統計。 |
+| `core_v3/models.py` | 溫度與濕度合理範圍資料模型。 |
+| `core_v2/`、`cli_ui_v2.py` | 保留的舊版程式，供比對與舊測試使用；新版操作請執行 v3。 |
+| `sql/schema_sqlite.sql` | 專案共用 SQLite schema；首次建立本機資料庫時使用。 |
+| `data.db` | 執行後建立的本機快取資料庫；已由 `.gitignore` 排除。 |
+| `sensor_test_data.sql`、`tests/` | 舊版核心分析測試使用的資料與測試程式，不涵蓋 v3 CLI。 |
+| `docs/` | Python 模組規格、測試計畫與操作畫面佐證。 |
 
-  * 優化選單 `3` 的輸入驗證流程，改以錯誤清單收集所有超標項目，可同時顯示溫度與濕度的錯誤訊息。
+## 安裝與啟動
 
-  * 統一選單 `6`（檢視與調整合理數值範圍）的確認提示為 `(Y/N)`，並修正大小寫判斷邏輯（輸入 `y` 或 `Y` 皆可正常修改）。
+需求：Python 3.11 以上及 `pandas`。
 
-  * 補齊完整端到端測試佐證截圖清單（功能 `0`–`7`）與 Git 資安排除規範。
+在專案根目錄執行：
 
-### Ver 0.3.4
-
-* 更新時間：2026-12-21
-
-  * 改採 **本機快取優先（Local-First）** 架構：啟動程式時自動從 Cloudflare Worker GET API 抓取最新 JSON 資料，並透過 `upsert_readings()` 寫入本機 SQLite 資料庫 `data.db`（依唯一鍵 `(device_id, timestamp_unix)` 自動避免重複）。
-
-  * 所有查詢、舒適度評估、歷史統計與異常健康檢查皆直接從本機資料庫讀取，提升操作流暢度、支援離線展示並減少重複 API 請求。
-
-  * 將選單 `5` 調整為「立即同步雲端最新資料至本機」，使用者可隨時手動更新雲端數據；若連線失敗則自動退回離線模式，不影響本機查詢。
-
-### Ver 0.3.3
-
-* 更新時間：2026-12-20
-
-  * 將 `cli_ui.py` 從開發者測試版重構為一般使用者導向的「MySensor 居家環境溫濕度管家」介面（`MySensorUserUI`）。
-
-  * 統一全專案欄位命名，完全對齊 `sql/schema_sqlite.sql` 與雲端 Worker API（`device_id`、`timestamp_unix`、`measured_at_utc`、`temperature_c`、`relative_humidity_pct`、`received_at`），移除舊版欄位轉換層。
-
-  * 新增 `InteractiveSensorRepository` 自動尋找機制，可自動偵測 `sql/schema_sqlite.sql` 或根目錄的 `schema_sqlite.sql` 並安全重建本機離線資料庫 `data.db`。
-
-  * 補齊 Cloudflare Worker API 呼叫時的 `User-Agent` 與 `Accept` 標頭，解決 Python `urllib` 預設觸發 HTTP 403 的問題。
-
-  * 新增階段四驗收所需功能：
-
-    * 支援依台灣時間（UTC+8）輸入起迄日期，自動換算 `start_unix` 與 `end_unix` 進行時間範圍篩選。
-
-    * 實作依 UTC+8 分組計算溫度、濕度的**單日平均**與**單週平均**（資料庫與原始欄位仍維持 UTC）。
-
-    * 新增「驗證讀取金鑰無法寫入」測試選項，確認 `PYTHON_READ_TOKEN` 呼叫 `POST /api/readings` 時會被拒絕（HTTP 401 / 403）。
-
-## 1. 模組說明與檔案結構
-
-本模組負責透過 Cloudflare Worker GET API 讀取感測節點（預設 `esp32c3-001`）的 JSON 格式溫濕度資料並同步至本機 SQLite 資料庫（`data.db`），再由本機執行異常值清洗、環境舒適度評估，以及單日／單週統計分析。
-
-| 檔案／目錄 | 用途 |
-| ----- | ----- |
-| `cli_ui.py` | 主程式與互動式命令行介面（`CloudSensorRepository`、`InteractiveSensorRepository`、`MySensorUserUI`）。 |
-| `core_v02/models.py` | 資料結構與異常值過濾門檻設定（`SensorThresholds`）。 |
-| `core_v02/repository.py` | 本機資料庫存取基礎類別（`SensorRepository`）。 |
-| `core_v02/cleaner.py` | FR-03 資料清洗邏輯（`SensorCleaner`），過濾超出合理範圍的溫濕度異常值。 |
-| `core_v02/presenter.py` | 主控台輸出與輪詢執行模組（`ConsolePresenter`、`SensorMonitorRunner`）。 |
-| `sql/schema_sqlite.sql` | 正式 SQLite 資料庫結構檔（程式亦支援直接放在專案根目錄）。 |
-| `worker/PYTHON_READ_TOKEN.key` | 雲端讀取專用 API 金鑰（僅限本機保存，請勿提交至 GitHub）。 |
-| `data.db` | 執行後自動依 `schema_sqlite.sql` 建立於 `python/` 的本機快取資料庫（請勿提交至 GitHub）。 |
-| `sensor_test_data.sql` | 單元測試（`tests/test_analyzer.py`）使用的回歸基準測試資料（50 筆原始／45 筆有效）。 |
-
-## 2. 環境需求與執行方式
-
-### 2.1 環境與套件安裝
-
-* Python 3.11 以上（建議於專案根目錄執行）
-
-* 需安裝套件：`pandas`
-
-```bash
+```powershell
 py -m pip install pandas
+py python/cli_ui_v3.py
 ```
 
-### 2.2 啟動前確認
+啟動時會自動嘗試同步一次。首次執行時，程式依專案根目錄的 `sql/schema_sqlite.sql` 建立 `python/data.db`。
 
-1. 確認專案資料夾內有 `schema_sqlite.sql`（位於 `sql/schema_sqlite.sql` 或根目錄皆可）。
+## 設定
 
-2. 若要同步雲端資料或執行唯讀權限驗證，請確認已將讀取金鑰檔放至 `worker/PYTHON_READ_TOKEN.key`。
+共用設定放在 `python/config.py`：
 
-### 2.3 執行指令
+| 設定 | 用途 |
+| --- | --- |
+| `WORKER_URL` | Worker 網址，預設為 `https://dev.ainoland.com`。 |
+| `DEVICE_ID` | 要讀取的節點 ID；必須和 D1 `sensor_nodes.device_id` 完全一致。 |
+| `TOKEN_PATH` | 讀取金鑰位置，預設為專案根目錄的 `worker/PYTHON_READ_TOKEN.key`。 |
+| `DATABASE_PATH` | 本機資料庫位置，預設為 `python/data.db`。 |
+| `SCHEMA_PATH` | SQLite schema 位置，預設為根目錄的 `sql/schema_sqlite.sql`。 |
 
-```bash
-py cli_ui.py
-```
+`worker/PYTHON_READ_TOKEN.key` 只放 Worker 的 `PYTHON_READ_TOKEN` 值，不要加入引號或變數名稱，也不要提交金鑰。雲端同步需要網路、有效金鑰、已部署的 Worker 與正確節點 ID。
 
-## 3. 主要功能說明（CLI 選單）
+目前 `DEVICE_ID` 設為 `esp32s-001`。請確認這個值與 D1 中已登錄的節點 ID 相同，也要與韌體本機 `private_config.h` 中的 `DEVICE_ID` 一致；節點 ID 不匹配時 API 可能正常回應但查無讀值。
 
-程式啟動時會自動嘗試從雲端同步一次最新資料至本機 `data.db`，後續操作預設皆為**本機快取優先**：
+Worker 的新版讀值 API 會在每筆讀值附上 `node_name`，來源是雲端 `sensor_nodes.name`。若 Worker 尚未部署這項 API 更新，Python 仍可讀取舊版回應，但無法同步雲端節點名稱。本機手動新增資料時，若節點尚未從雲端同步，暫以 `device_id` 作為節點名稱。
 
-| 選項 | 功能名稱 | 說明 |
-| ----- | ----- | ----- |
-| `1` | 查看目前溫濕度與舒適度建議 | 從本機資料庫讀取最新一筆有效資料，顯示 UTC 量測時間、溫度、濕度與體感建議（偏熱／舒適／偏涼、偏潮濕／適中／偏乾燥）。 |
-| `2` | 查詢歷史紀錄與單日／單週平均（UTC+8） | 可輸入台灣時間起迄日期（`YYYY-MM-DD`，轉為 `start_unix`／`end_unix` 篩選本機資料），並顯示總體統計、UTC+8 單日平均、單週平均（週一至週日）與最近 10 筆原始有效紀錄（保留 UTC）。 |
-| `3` | 手動新增一筆溫濕度紀錄（寫入本機） | 將手動輸入的溫濕度寫入本機 `data.db` 的 `sensor_readings`；輸入驗證直接連動 `self.thresholds`（預設溫度 `0–60°C`、濕度 `0–100%`），並支援同時顯示多項錯誤訊息。 |
-| `4` | 檢查感測異常與資料健康狀態 | 統計本機資料庫的總接收筆數、正常有效筆數與被自動過濾的異常筆數。 |
-| `5` | 立即同步雲端最新資料至本機 | 呼叫 Cloudflare Worker GET API 抓取最新 JSON 資料並寫入／更新至 `data.db`（依唯一鍵避免重複）。 |
-| `6` | 檢視與調整合理數值範圍 | 查看或臨時修改 FR-03 溫度、濕度的合理過濾門檻（已統一 `(Y/N)` 大小寫判斷），更新後將同步套用至資料清洗與選單 `3` 的輸入檢查。 |
-| `7` | 驗證讀取金鑰無法寫入（POST 權限測試） | 使用 `PYTHON_READ_TOKEN` 嘗試呼叫 `POST /api/readings`，確認 API 回傳 HTTP 401 或 403 拒絕寫入。 |
-| `0` | 離開系統 | 安全結束程式。 |
+## CLI 選單
 
-## 4. 資料格式與時間規則
+| 選項 | 功能 |
+| --- | --- |
+| `1` | 顯示最新有效溫濕度、台灣時間量測時間及舒適度提示。 |
+| `2` | 以台灣日期範圍查詢資料，顯示整體統計、單日／單週平均及最近 10 筆有效紀錄。 |
+| `3` | 驗證輸入範圍後，新增一筆資料到本機資料庫；不會上傳到雲端。 |
+| `4` | 顯示本機資料總筆數、有效筆數及異常過濾筆數。 |
+| `5` | 立即從 Worker 重新同步資料到本機。 |
+| `6` | 調整本次執行期間使用的溫濕度合理範圍；程式重開後恢復預設值。 |
+| `7` | 用讀取金鑰嘗試 `POST /api/readings`，確認 Worker 拒絕寫入。此功能會送出一次測試 POST 請求。 |
+| `0` | 離開程式。 |
 
-本模組與資料庫 `schema_sqlite.sql` 及 Worker API 完全對齊，不再進行欄位名稱轉換：
+每個功能執行完會停留在結果畫面。輸入任意內容並按 Enter 後，程式會重新同步雲端、清除舊畫面，再顯示主選單與同步狀態。同步失敗時保留本機資料供查詢。
 
-* **資料流向**：Cloudflare Worker API（回傳 JSON 文字）→ `cli_ui.py` 解析 → 寫入本機 `data.db`（SQLite）→ 後續查詢與統計。
+## 時間與資料規則
 
-* **資料表**：`sensor_nodes`（設備清單）、`sensor_readings`（感測讀值）
+- Worker 回應中的 `measured_at_utc` 及 SQLite 時間欄位以 UTC 儲存。
+- CLI 將顯示時間轉成 `Asia/Taipei`（UTC+8）；日期篩選轉成 Unix 秒數後查詢本機資料。
+- 單週以週一至週日分組。
+- 合理範圍預設為溫度 `0–60°C`、濕度 `0–100%`；超出範圍的資料只在分析時排除，不會從資料庫刪除。
+- 同步使用 `(device_id, timestamp_unix)` 作為唯一鍵；重複讀值會更新本機溫度與濕度。
+- 雲端已刪除的讀值不會因同步而自動從本機 `data.db` 移除。
 
-* **統一欄位**：
+## 舊版測試
 
-  * `device_id`：節點識別碼（預設 `esp32c3-001`）
+`tests/test_analyzer.py` 測試的是 `core_v02` 舊版分析模組，並不驗證 `cli_ui_v3.py` 或 `core_v3/`。其中包含對舊原型檔案的檢查；目前若 `prototype_v01/main.py` 不在專案內，該檢查可能失敗。不要將這套舊測試結果當成 v3 的驗收結果。
 
-  * `timestamp_unix`：Unix 時間戳（秒）
+## Git 忽略規則
 
-  * `measured_at_utc`：UTC ISO 8601 採樣時間
-
-  * `temperature_c`：攝氏溫度（°C）
-
-  * `relative_humidity_pct`：相對濕度（%，範圍 0–100）
-
-  * `received_at`：資料寫入時間（UTC）
-
-* **時間分組規則**：資料庫與原始讀值表一律維持 **UTC**；僅於計算「單日平均」與「單週平均」及輸入日期篩選條件時，轉換為 **台灣時間（UTC+8 / `Asia/Taipei`）**。
-
-## 5. 測試與驗證總覽
-
-* **自動化單元測試**：於專案根目錄執行 `py -m unittest discover tests`，驗證核心分析模組皆通過測試。
-
-* **端到端整合與例外測試（已完成截圖佐證）**：
-
-| 測試項目 | 對應功能 | 測試結果 | 佐證截圖檔名 |
-| ----- | ----- | ----- | ----- |
-| 目前狀態與舒適度 | 功能 `1`（正常情境） | 顯示最新 UTC 時間與體感建議 | `test_current_status_comfort.png` |
-| 歷史統計與 UTC+8 分組 | 功能 `2`（正常情境） | 正確計算總體統計與單日／單週平均 | `test_history_and_stats_utc8.png` |
-| 手動新增正常紀錄 | 功能 `3`（正常情境） | 通過範圍檢查並寫入本機資料庫 | `test_manual_add_normal.png` |
-| 手動新增異常攔截 | 功能 `3`（異常情境） | 超出範圍時攔截並提示未寫入 | `test_humidity_over_limit.png` |
-| 感測資料健康狀態 | 功能 `4`（正常情境） | 統計總數、有效數與異常過濾數 | `test_data_health_status.png` |
-| 雲端同步與防重複 | 功能 `5`（正常情境） | 透過 `UPSERT` 寫入／更新至本機 | `test_cloud_sync_local_db.png` |
-| 修改合理數值範圍 | 功能 `6`（正常情境） | 門檻更新後於再次查詢時生效 | `test_thresholds_update.png` / `test_thresholds_verify.png` |
-| 唯讀金鑰越權寫入 | 功能 `7`（異常／資安） | `POST /api/readings` 回傳 HTTP 401 | `test_readonly_token_post_blocked.png` |
-| 安全離開系統 | 功能 `0`（端到端收尾） | 正常結束迴圈，全程無閃退 | `test_exit_system.png` |
-
-## 6. Git 與資安規範
-
-推送至 Git 遠端儲存庫前，請確認 `.gitignore` 已排除以下敏感與本機暫存檔案：
-
-* `worker/PYTHON_READ_TOKEN.key`（雲端讀取金鑰）
-
-* `*.db`（如本機快取資料庫 `data.db`）
-
-* `__pycache__/` 與 `*.pyc`
+`.gitignore` 已排除 `*.db`、`__pycache__/`、`*.pyc` 及 `*.key`。請勿提交本機資料庫、Python 快取或真實 token。

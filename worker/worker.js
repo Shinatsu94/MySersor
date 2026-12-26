@@ -247,26 +247,30 @@ export default {
         const conditions = [];
         const values = [];
         if (deviceId !== undefined) {
-          conditions.push("device_id = ?");
+          conditions.push("r.device_id = ?");
           values.push(deviceId);
         }
         if (start.value !== undefined) {
-          conditions.push("timestamp_unix >= ?");
+          conditions.push("r.timestamp_unix >= ?");
           values.push(start.value);
         }
         if (end.value !== undefined) {
-          conditions.push("timestamp_unix < ?");
+          conditions.push("r.timestamp_unix < ?");
           values.push(end.value);
         }
         // 沒有任何篩選條件時不加 WHERE；有條件時以 AND 串接固定欄位的條件。
         const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
         // LIMIT 限制回傳筆數，OFFSET 跳過前面頁面的資料。
         // 多查一筆（limit + 1）是為了知道後面是否還有資料，並設定 has_more。
+        // 節點名稱直接由雲端 sensor_nodes 取得，避免 Python 維護另一份預設名稱。
         const rows = await env.DB.prepare(
-          `SELECT device_id, timestamp_unix, measured_at_utc, temperature_c,
-                  relative_humidity_pct, received_at
-           FROM sensor_readings ${where}
-           ORDER BY timestamp_unix ASC, device_id ASC
+          `SELECT r.device_id, n.name AS node_name, r.timestamp_unix,
+                  r.measured_at_utc, r.temperature_c, r.relative_humidity_pct,
+                  r.received_at
+           FROM sensor_readings AS r
+           JOIN sensor_nodes AS n ON n.device_id = r.device_id
+           ${where}
+           ORDER BY r.timestamp_unix ASC, r.device_id ASC
            LIMIT ? OFFSET ?`,
         ).bind(...values, limit + 1, (page - 1) * limit).all();
         // D1 回傳的 rows.results 是查詢結果陣列；多出來的一筆只用來判斷是否有下一頁。

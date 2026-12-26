@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from core_v3.config import DATABASE_PATH, DEFAULT_NODE_NAME, DEVICE_ID, SCHEMA_PATH
+from config import DATABASE_PATH, DEVICE_ID, SCHEMA_PATH
 
 
 class LocalSensorRepository:
@@ -32,7 +32,7 @@ class LocalSensorRepository:
         return connection
 
     def _ensure_database(self) -> None:
-        """若本機資料庫不存在，依 schema 建立資料表並登錄預設節點。"""
+        """若本機資料庫不存在，依共用 schema 建立資料表。"""
         if self.db_path.exists():
             return
         if not self.schema_path.exists():
@@ -40,12 +40,8 @@ class LocalSensorRepository:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         sql_script = self.schema_path.read_text(encoding="utf-8")
         with self._connect() as connection:
-            # schema 建立資料表與索引；接著新增預設節點，供手動紀錄使用。
+            # 節點名稱由雲端同步取得；初始化時只建立 schema，不複製節點資料。
             connection.executescript(sql_script)
-            connection.execute(
-                "INSERT OR IGNORE INTO sensor_nodes (device_id, name) VALUES (?, ?)",
-                (DEVICE_ID, DEFAULT_NODE_NAME),
-            )
 
     def load_readings(
         self,
@@ -102,10 +98,20 @@ class LocalSensorRepository:
         ]
         with self._connect() as connection:
             for device_id in frame["device_id"].dropna().unique():
-                # 外鍵要求每個讀值所屬節點先存在於 sensor_nodes。
+                # 讀值有外鍵，因此先同步節點；名稱優先採 API 的雲端 node_name。
+                node_name = str(device_id)
+                if "node_name" in frame.columns:
+                    names = frame.loc[
+                        frame["device_id"].astype(str) == str(device_id), "node_name"
+                    ].dropna()
+                    if not names.empty and str(names.iloc[0]).strip():
+                        node_name = str(names.iloc[0]).strip()
                 connection.execute(
-                    "INSERT OR IGNORE INTO sensor_nodes (device_id, name) VALUES (?, ?)",
-                    (str(device_id), DEFAULT_NODE_NAME),
+                    """
+                    INSERT INTO sensor_nodes (device_id, name) VALUES (?, ?)
+                    ON CONFLICT (device_id) DO UPDATE SET name = excluded.name
+                    """,
+                    (str(device_id), node_name),
                 )
             connection.executemany(
                 """
@@ -132,10 +138,10 @@ class LocalSensorRepository:
             timestamp_unix, tz=timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         with self._connect() as connection:
-            # 確保節點已登錄；若同一秒已有讀值，依唯一鍵更新溫濕度欄位。
+            # 手動新增時若節點尚未由雲端同步，先以 ID 作暫用名稱滿足外鍵。
             connection.execute(
                 "INSERT OR IGNORE INTO sensor_nodes (device_id, name) VALUES (?, ?)",
-                (device_id, DEFAULT_NODE_NAME),
+                (device_id, device_id),
             )
             connection.execute(
                 """
