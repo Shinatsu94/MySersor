@@ -39,6 +39,13 @@
     - 新增 `firmware/esp32s-001/private_config.example.h` 作為本機設定範本，並以 `.gitignore` 排除含 Wi-Fi、裝置 token 與 TLS 根憑證設定的 `private_config.h`。
     - 新增 [`docs/食鹽75RH檢查點操作.md`](docs/食鹽75RH檢查點操作.md)，記錄以飽和食鹽溶液進行約 75% RH 檢查點測試的操作方式。
 
+### Ver 0.4.3
+- 更新時間：2026-12-26
+    - 新增 [`python/cli_ui_v3.py`](python/cli_ui_v3.py)，將互動介面與資料存取、分析核心分離；v3 核心模組集中於 `python/core_v3/`，v2 程式與 `core_v02/` 保留不變。
+    - 為 v3 程式補上中文模組、類別與函式說明，並說明雲端分頁、本機 SQLite 同步、資料清洗及統計流程。
+    - CLI 功能執行完成後會等待使用者輸入並按 Enter，再返回主選單，方便閱讀操作結果。
+    - 介面中顯示的量測時間、手動新增時間、歷史紀錄時間與同步時間統一採台灣時間 UTC+8；資料庫仍以 UTC 儲存時間。
+
 
 
 ## 1. 文件目的與依據

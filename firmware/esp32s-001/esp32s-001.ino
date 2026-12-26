@@ -31,7 +31,7 @@ const int SCL_PIN = 22;
 const uint8_t AHT30_ADDR = 0x38;
 
 const uint32_t SAMPLE_INTERVAL_SECONDS = 60;
-const uint32_t UPLOAD_INTERVAL_SECONDS = 30 * 60;
+const uint32_t UPLOAD_INTERVAL_SECONDS = 5 * 60;
 const uint8_t MAX_SENSOR_READ_ATTEMPTS = 10;
 const uint32_t SENSOR_RETRY_DELAY_MS = 1000;
 const uint16_t RTC_BUFFER_CAPACITY = 500;
