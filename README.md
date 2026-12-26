@@ -33,6 +33,12 @@
     - 在 `.gitignore` 加入 `*.db`，排除 Python 執行時建立的本機 SQLite 資料庫，避免將快取資料提交至 GitHub。
     - 在 `.gitignore` 加入 `__pycache__/` 與 `*.pyc`，避免追蹤 Python 執行快取檔。
 
+### Ver 0.4.2
+- 更新時間：2026-12-26
+    - 新增 `firmware/esp32s-001/esp32s-001.ino`，整合 ESP32 感測器讀值、RTC 記憶體緩衝、Deep Sleep 與批次 HTTPS 上傳；AHT30 讀值失敗時會依設定重試。
+    - 新增 `firmware/esp32s-001/private_config.example.h` 作為本機設定範本，並以 `.gitignore` 排除含 Wi-Fi、裝置 token 與 TLS 根憑證設定的 `private_config.h`。
+    - 新增 [`docs/食鹽75RH檢查點操作.md`](docs/食鹽75RH檢查點操作.md)，記錄以飽和食鹽溶液進行約 75% RH 檢查點測試的操作方式。
+
 
 
 ## 1. 文件目的與依據
