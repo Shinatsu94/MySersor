@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 import pandas as pd
 
@@ -31,6 +33,16 @@ class LocalSensorRepository:
         connection.execute("PRAGMA foreign_keys = ON;")
         return connection
 
+    @contextmanager
+    def _connection(self) -> Iterator[sqlite3.Connection]:
+        """提供會提交交易並確實關閉的 SQLite 連線內容區塊。"""
+        connection = self._connect()
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
     def _ensure_database(self) -> None:
         """若本機資料庫不存在，依共用 schema 建立資料表。"""
         if self.db_path.exists():
@@ -39,7 +51,7 @@ class LocalSensorRepository:
             raise FileNotFoundError(f"找不到 schema_sqlite.sql：{self.schema_path}")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         sql_script = self.schema_path.read_text(encoding="utf-8")
-        with self._connect() as connection:
+        with self._connection() as connection:
             # 節點名稱由雲端同步取得；初始化時只建立 schema，不複製節點資料。
             connection.executescript(sql_script)
 
@@ -66,7 +78,7 @@ class LocalSensorRepository:
             {where_clause}
             ORDER BY timestamp_unix ASC
         """
-        with self._connect() as connection:
+        with self._connection() as connection:
             return pd.read_sql_query(query, connection, params=params)
 
     def upsert_readings(self, frame: pd.DataFrame) -> int:
@@ -96,7 +108,7 @@ class LocalSensorRepository:
             )
             for _, row in frame.iterrows()
         ]
-        with self._connect() as connection:
+        with self._connection() as connection:
             for device_id in frame["device_id"].dropna().unique():
                 # 讀值有外鍵，因此先同步節點；名稱優先採 API 的雲端 node_name。
                 node_name = str(device_id)
@@ -137,7 +149,7 @@ class LocalSensorRepository:
         measured_at_utc = datetime.fromtimestamp(
             timestamp_unix, tz=timezone.utc
         ).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        with self._connect() as connection:
+        with self._connection() as connection:
             # 手動新增時若節點尚未由雲端同步，先以 ID 作暫用名稱滿足外鍵。
             connection.execute(
                 "INSERT OR IGNORE INTO sensor_nodes (device_id, name) VALUES (?, ?)",

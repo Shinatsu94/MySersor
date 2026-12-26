@@ -2,6 +2,12 @@
 
 ## 版本紀錄
 
+### Ver 0.4.6
+
+- 更新時間：2026-12-27
+- v3 將模式 1、2、4 及手動同步模式 5 的查詢／同步摘要寫入 `logs/cli_queries.jsonl`；`python/logs/` 已加入 `.gitignore`。
+- v2 測試集中於 `tests/v2/`；v3 測試位於 `tests/v3/`，可直接執行並逐項顯示測試名稱與通過結果。
+
 ### Ver 0.4.4
 
 - 更新時間：2026-12-26
@@ -29,10 +35,12 @@ Cloudflare Worker GET API → Python v3 → python/data.db → CLI 查詢與分�
 | `core_v3/local_repository.py` | SQLite 建立、查詢、批次同步及手動寫入。 |
 | `core_v3/analytics.py` | 合理範圍過濾、舒適度提示、整體／每日／每週統計。 |
 | `core_v3/models.py` | 溫度與濕度合理範圍資料模型。 |
-| `core_v2/`、`cli_ui_v2.py` | 保留的舊版程式，供比對與舊測試使用；新版操作請執行 v3。 |
+| `core_v02/`、`cli_ui_v2.py` | 保留的舊版程式，供比對與 v2 測試使用；新版操作請執行 v3。 |
 | `sql/schema_sqlite.sql` | 專案共用 SQLite schema；首次建立本機資料庫時使用。 |
 | `data.db` | 執行後建立的本機快取資料庫；已由 `.gitignore` 排除。 |
-| `sensor_test_data.sql`、`tests/` | 舊版核心分析測試使用的資料與測試程式，不涵蓋 v3 CLI。 |
+| `logs/cli_queries.jsonl` | v3 查詢與手動同步摘要；程式會自動建立，整個 `python/logs/` 已由 Git 忽略。 |
+| `sensor_test_data.sql`、`tests/v2/` | v2 核心分析測試程式與原有測試結果截圖。 |
+| `tests/v3/` | v3 核心模組自動化測試；雲端 API 使用模擬回應，不會呼叫正式 Worker。 |
 | `docs/` | Python 模組規格、測試計畫與操作畫面佐證。 |
 
 ## 安裝與啟動
@@ -90,10 +98,36 @@ Worker 的新版讀值 API 會在每筆讀值附上 `node_name`，來源是雲�
 - 同步使用 `(device_id, timestamp_unix)` 作為唯一鍵；重複讀值會更新本機溫度與濕度。
 - 雲端已刪除的讀值不會因同步而自動從本機 `data.db` 移除。
 
-## 舊版測試
+## 查詢紀錄
 
-`tests/test_analyzer.py` 測試的是 `core_v02` 舊版分析模組，並不驗證 `cli_ui_v3.py` 或 `core_v3/`。其中包含對舊原型檔案的檢查；目前若 `prototype_v01/main.py` 不在專案內，該檢查可能失敗。不要將這套舊測試結果當成 v3 的驗收結果。
+v3 會將模式 1（目前狀態）、模式 2（歷史查詢）、模式 4（健康報告）及手動模式 5（雲端同步）的摘要追加到 `logs/cli_queries.jsonl`。每筆紀錄包含台灣時間 UTC+8、操作類型與筆數／篩選摘要，不包含感測值、token 或完整 API 回應。若無法寫入紀錄，CLI 會提示但仍繼續操作。
+
+## 自動化測試
+
+從 `python/` 目錄執行 v3 測試：
+
+```powershell
+py -m unittest discover -s tests/v3 -v
+```
+
+也可切換到 `python/tests/v3/` 後直接執行 `python test_core_v3.py`；此方式同樣會逐項列出測試名稱與 `ok`／`FAIL` 結果。
+
+v3 測試涵蓋合理範圍過濾、舒適度提示、UTC+8 日／週分組、時間格式轉換、本機 SQLite 新增／更新與 Worker 分頁讀取。資料庫測試使用暫存檔，API 測試使用模擬 HTTP 回應，不會修改 `data.db` 或連線雲端。
+
+原有 v2 測試及截圖已移至 `tests/v2/`。可從 `python/` 目錄執行：
+
+```powershell
+py -m unittest discover -s tests/v2 -v
+```
+
+也可在專案根目錄執行：
+
+```powershell
+py -m unittest discover -s python/tests/v2 -v
+```
+
+v2 測試會依測試檔位置尋找 `core_v02/`、`sensor_test_data.sql` 和 `cli_ui_v2.py`，不依賴目前工作目錄；測試仍只涵蓋 v2，不涵蓋 v3。
 
 ## Git 忽略規則
 
-`.gitignore` 已排除 `*.db`、`__pycache__/`、`*.pyc` 及 `*.key`。請勿提交本機資料庫、Python 快取或真實 token。
+`.gitignore` 已排除 `*.db`、`__pycache__/`、`*.pyc`、`*.key` 及 `python/logs/`。請勿提交本機資料庫、Python 快取、查詢紀錄或真實 token。

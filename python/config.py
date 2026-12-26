@@ -16,4 +16,6 @@ TOKEN_PATH = PROJECT_DIR / "worker" / "PYTHON_READ_TOKEN.key"
 # 本機快取資料庫位於 python/；資料表結構沿用專案共用的 SQLite schema。
 DATABASE_PATH = PYTHON_DIR / "data.db"
 SCHEMA_PATH = PROJECT_DIR / "sql" / "schema_sqlite.sql"
+LOGS_DIR = PYTHON_DIR / "logs"
+QUERY_LOG_PATH = LOGS_DIR / "cli_queries.jsonl"
 

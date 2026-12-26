@@ -16,6 +16,7 @@ from core_v3.cloud_repository import CloudSensorRepository
 from config import DATABASE_PATH
 from core_v3.local_repository import LocalSensorRepository
 from core_v3.models import SensorThresholds
+from core_v3.query_logger import QueryLogger
 
 TW_TZ = timezone(timedelta(hours=8))
 
@@ -28,7 +29,13 @@ class MySensorUserUI:
         self.thresholds = SensorThresholds()
         self.local_repo = LocalSensorRepository()
         self.cloud_repo = CloudSensorRepository()
+        self.query_logger = QueryLogger()
         self.last_sync_status = "尚未同步"
+
+    def _record_query(self, action: str, details: dict[str, object]) -> None:
+        """寫入查詢摘要；紀錄失敗時提示使用者，但不中斷 CLI 操作。"""
+        if not self.query_logger.write(action, details):
+            print("（無法寫入本機查詢紀錄，請確認 python/logs/ 可寫入。）")
 
     @staticmethod
     def _format_taipei_time(value: object) -> str:
@@ -58,10 +65,12 @@ class MySensorUserUI:
             now_tw = datetime.now(TW_TZ).strftime("%H:%M:%S UTC+8")
             self.last_sync_status = f"已同步 {count} 筆（{now_tw}）"
             if not silent:
+                self._record_query("cloud_sync", {"status": "success", "rows": count})
                 print(f"同步完成！已寫入／更新 {count} 筆資料至 {DATABASE_PATH.name}。")
         except Exception as error:
             self.last_sync_status = "離線使用本機資料"
             if not silent:
+                self._record_query("cloud_sync", {"status": "failed"})
                 print(f"雲端同步失敗：{error}")
                 print("目前仍可繼續使用本機已儲存的資料進行查詢。")
 
@@ -117,6 +126,10 @@ class MySensorUserUI:
     def show_current_status(self) -> None:
         """顯示最新有效讀值及依溫濕度計算的舒適度提示。"""
         raw_frame, valid_frame = self._fetch_local_data()
+        self._record_query(
+            "current_status",
+            {"raw_rows": len(raw_frame), "valid_rows": len(valid_frame)},
+        )
         if valid_frame.empty:
             print("\n本機尚無有效的溫濕度紀錄。")
             if not raw_frame.empty:
@@ -146,6 +159,14 @@ class MySensorUserUI:
 
         # 日期界線由台灣時間轉成 Unix 秒數後，交給本機 repository 篩選。
         _, valid_frame = self._fetch_local_data(start_unix, end_unix)
+        self._record_query(
+            "history_query",
+            {
+                "start_unix": start_unix,
+                "end_unix": end_unix,
+                "valid_rows": len(valid_frame),
+            },
+        )
         if valid_frame.empty:
             print("\n指定範圍內沒有可供查詢的有效歷史紀錄。")
             return
@@ -235,6 +256,10 @@ class MySensorUserUI:
         total = len(raw_frame)
         valid = len(valid_frame)
         invalid = total - valid
+        self._record_query(
+            "health_report",
+            {"raw_rows": total, "valid_rows": valid, "invalid_rows": invalid},
+        )
         print("\n【感測資料健康狀態（本機資料庫）】")
         print(f"  總接收筆數：{total} 筆")
         print(f"  正常有效數：{valid} 筆")

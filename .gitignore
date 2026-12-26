@@ -11,6 +11,7 @@
 firmware/esp32s-001/private_config.h
 __pycache__/
 *.pyc
+python/logs/
 
 # Cloudflare local state
 .wrangler/

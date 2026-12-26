@@ -58,6 +58,12 @@
     - NTP 同步改用多個時間伺服器並延長等待時間；已有 RTC 時間軸時，NTP 失敗不再阻止讀值或緩衝資料上傳。
     - ESP32 板載 GPIO2 藍色 LED 加入狀態提示：採樣成功短閃、感測器讀取失敗閃兩次、上傳確認成功長亮、上傳失敗快閃五次，進入 Deep Sleep 前熄燈。
 
+### Ver 0.4.6
+- 更新時間：2026-12-27
+    - Python v3 新增本機查詢紀錄，寫入 `python/logs/cli_queries.jsonl`；`.gitignore` 排除整個 `python/logs/` 目錄。
+    - 將 v2 測試整理至 `python/tests/v2/`，並為 v3 測試修正模組搜尋路徑與 SQLite 暫存連線關閉方式。
+    - v3 測試直接執行時逐項列出名稱與通過結果；測試操作方式及紀錄欄位見 [`python/README.md`](python/README.md)。
+
 
 
 ## 1. 文件目的與依據
