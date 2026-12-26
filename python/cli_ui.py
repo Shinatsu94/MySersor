@@ -22,7 +22,7 @@ PROJECT_DIR = os.path.normpath(os.path.join(CURRENT_DIR, '../'))
 
 TW_TZ = timezone(timedelta(hours=8))
 WORKER_URL = "https://dev.ainoland.com"
-DEVICE_ID = "esp32c3-001"
+DEVICE_ID = "esp32s-001"
 TOKEN_PATH = os.path.join(PROJECT_DIR, 'worker', 'PYTHON_READ_TOKEN.key')
 
 # 本地資料庫名稱

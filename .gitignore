@@ -8,6 +8,7 @@
 *.pem
 *.key
 *.db
+firmware/esp32s-001/private_config.h
 __pycache__/
 *.pyc
 
